@@ -2681,6 +2681,336 @@ def admin_lembretes():
         st.error('Não foi possível carregar o painel. Confira os dados e tente novamente.')
 
 
+# ── Lembretes por WhatsApp (API oficial da Meta · Cloud API) ──
+# Travado por padrão: nada chega aos participantes enquanto BLOQUEAR_WHATSAPP_PALPITEIROS for True.
+# Os avisos de teste vão somente ao número do administrador.
+BLOQUEAR_WHATSAPP_PALPITEIROS = True
+WHATSAPP_TOKEN = configuracao('WHATSAPP_TOKEN')
+WHATSAPP_PHONE_ID = configuracao('WHATSAPP_PHONE_ID')
+WHATSAPP_NUMERO_ADMIN = configuracao('WHATSAPP_NUMERO_ADMIN')
+WHATSAPP_MODELO = configuracao('WHATSAPP_MODELO', 'lembrete_palpite')
+WHATSAPP_IDIOMA = configuracao('WHATSAPP_IDIOMA', 'pt_BR')
+WHATSAPP_API_VERSAO = configuracao('WHATSAPP_API_VERSAO', 'v23.0')
+ARQUIVO_WHATSAPP_LEMBRETES = 'envios_whatsapp_2026.csv'
+COLUNAS_WHATSAPP_LEMBRETES = ['Id','Usuario','GP','Tipo','Limite','Modo','Telefone_final','Estado','Atualizado_em']
+ANTECEDENCIA_WHATSAPP = timedelta(minutes=15)
+LIMITE_TESTE_WHATSAPP = 3   # em modo de teste todos os avisos vão ao mesmo número: poucos por envio
+MODELO_WHATSAPP_TEXTO = ('Olá, {{1}}! 🏁 Ainda não encontramos seu palpite para {{2}} no Bolão F1. '
+                         'O prazo termina em {{3}} (Brasília). Palpite aqui: {{4}} Boa sorte!')
+
+
+def _telefones_whatsapp():
+    """{participante: telefone} vindo de TELEFONES_WHATSAPP (JSON); os números não ficam no código."""
+    bruto = configuracao('TELEFONES_WHATSAPP')
+    if not bruto:
+        return {}
+    try:
+        dados = json.loads(bruto) if isinstance(bruto, str) else dict(bruto)
+    except (ValueError, TypeError):
+        logger.warning('TELEFONES_WHATSAPP inválido; nenhum telefone carregado.')
+        return {}
+    return {str(k): str(v) for k, v in dados.items()} if isinstance(dados, dict) else {}
+
+
+def normalizar_telefone_whatsapp(valor):
+    """Só dígitos, com DDI. Sem DDI (10 ou 11 dígitos) assume Brasil (55). Inválido → None."""
+    digitos = ''.join(c for c in str(valor or '') if c.isdigit())
+    if len(digitos) in (10, 11):
+        digitos = '55' + digitos
+    return digitos if 12 <= len(digitos) <= 15 else None
+
+
+def destinatario_whatsapp(telefone):
+    return normalizar_telefone_whatsapp(WHATSAPP_NUMERO_ADMIN) if BLOQUEAR_WHATSAPP_PALPITEIROS else telefone
+
+
+def _texto_parametro_whatsapp(valor):
+    # A Meta rejeita quebras de linha, tabulações e parâmetros vazios.
+    return (' '.join(str(valor).split())[:500]) or '-'
+
+
+def _detalhe_erro_whatsapp(erro):
+    try:
+        info = json.loads(erro.read().decode()).get('error', {})
+        return f"HTTP {erro.code} · código {info.get('code')} · {str(info.get('message', ''))[:140]}"
+    except (ValueError, AttributeError, OSError):
+        return f'HTTP {erro.code}'
+
+
+def _enviar_whatsapp_modelo(telefone, parametros):
+    """Envia o modelo aprovado. Retorna (estado, detalhe): Aceito | Recusado | Verificar.
+
+    Recusado = a Meta respondeu erro 4xx (nada foi enviado; pode tentar de novo).
+    Verificar = resposta incerta (tempo esgotado, 5xx, resposta sem id); não reenviar sem conferir.
+    """
+    numero = normalizar_telefone_whatsapp(telefone)
+    if not (WHATSAPP_TOKEN and WHATSAPP_PHONE_ID and numero):
+        return 'Recusado', 'Configuração ou número de destino ausente.'
+    modelo = {'name': WHATSAPP_MODELO, 'language': {'code': WHATSAPP_IDIOMA}}
+    if WHATSAPP_MODELO != 'hello_world':   # modelo de exemplo da Meta não tem variáveis
+        modelo['components'] = [{'type': 'body', 'parameters': [
+            {'type': 'text', 'text': _texto_parametro_whatsapp(p)} for p in parametros]}]
+    carga = {'messaging_product': 'whatsapp', 'recipient_type': 'individual',
+             'to': '+' + numero, 'type': 'template', 'template': modelo}   # com '+', como a Meta recomenda
+    req = urllib.request.Request(
+        f'https://graph.facebook.com/{WHATSAPP_API_VERSAO}/{WHATSAPP_PHONE_ID}/messages',
+        data=json.dumps(carga).encode(), method='POST',
+        headers={'Authorization': f'Bearer {WHATSAPP_TOKEN}', 'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resposta:
+            corpo = json.loads(resposta.read().decode())
+    except urllib.error.HTTPError as erro:
+        detalhe = _detalhe_erro_whatsapp(erro)
+        logger.warning('WhatsApp: envio recusado (%s).', erro.code)
+        return ('Recusado' if 400 <= erro.code < 500 else 'Verificar'), detalhe
+    except (OSError, ValueError):
+        logger.warning('WhatsApp: resposta incerta ao enviar.')
+        return 'Verificar', 'Sem resposta confiável da Meta (tempo esgotado ou resposta inválida).'
+    if isinstance(corpo, dict) and corpo.get('messages'):
+        return 'Aceito', ''
+    return 'Verificar', 'A Meta respondeu sem identificar a mensagem.'
+
+
+def montar_parametros_lembrete_whatsapp(tarefa):
+    limite = datetime.fromisoformat(tarefa['Limite']).astimezone(fuso_br)
+    nome = f"[TESTE] {tarefa['Usuario']}" if tarefa['Modo'] == 'Teste' else tarefa['Usuario']
+    return [nome, f"{tarefa['GP']} ({tarefa['Tipo']})", f'{limite:%d/%m às %H:%M}', URL_PLATAFORMA]
+
+
+def testar_conexao_whatsapp():
+    destino = normalizar_telefone_whatsapp(WHATSAPP_NUMERO_ADMIN)
+    if not destino:
+        return 'Recusado', 'Defina WHATSAPP_NUMERO_ADMIN.'
+    return _enviar_whatsapp_modelo(destino, ['[TESTE] Administrador', 'GP de teste (conexão)', 'agora', URL_PLATAFORMA])
+
+
+def preparar_lembretes_whatsapp(palpites, gabaritos, gp, tipo, agora=None):
+    prazo = estado_prazo_palpite(gp, tipo, gabaritos, agora)
+    if not prazo['aberto']:
+        return prazo, [], []
+    enviados = set()
+    if not palpites.empty:
+        enviados = set(palpites.loc[(palpites['GP'] == gp) & (palpites['Tipo'] == tipo), 'Usuario'].dropna())
+    telefones = _telefones_whatsapp()
+    tarefas, sem_telefone = [], []
+    for usuario in participantes:
+        if usuario in enviados:
+            continue
+        destino = destinatario_whatsapp(normalizar_telefone_whatsapp(telefones.get(usuario)))
+        if not destino:
+            sem_telefone.append(usuario)
+            continue
+        tarefas.append({'Usuario': usuario, 'GP': gp, 'Tipo': tipo, 'Limite': prazo['limite'].isoformat(),
+                        'Modo': 'Teste' if BLOQUEAR_WHATSAPP_PALPITEIROS else 'Participantes',
+                        'Telefone': destino})
+    return prazo, tarefas, sem_telefone
+
+
+def _livro_whatsapp(transformar):
+    return _alterar_livro_apuracao(transformar, ARQUIVO_WHATSAPP_LEMBRETES, COLUNAS_WHATSAPP_LEMBRETES)
+
+
+def enviar_lembretes_whatsapp(gp, tipo):
+    from uuid import uuid4
+    resumo = {'aceitos': 0, 'recusados': 0, 'verificar': 0, 'cancelados': 0, 'ignorados': 0,
+              'limitados': 0, 'detalhes': [], 'erro': None}
+    resultados = {}
+    try:
+        if not (WHATSAPP_TOKEN and WHATSAPP_PHONE_ID):
+            raise ValueError('Configure WHATSAPP_TOKEN e WHATSAPP_PHONE_ID antes de enviar lembretes.')
+        palpites, _ = _ler_dados_remotos(ARQUIVO_DADOS)
+        gabaritos, _ = _ler_dados_remotos(ARQUIVO_GABARITOS)
+        prazo, tarefas, _ = preparar_lembretes_whatsapp(palpites, gabaritos, gp, tipo)
+        if not prazo['aberto']:
+            raise ValueError(prazo['motivo'])
+        if not BLOQUEAR_WHATSAPP_PALPITEIROS and agora_brasilia() < prazo['limite'] - ANTECEDENCIA_WHATSAPP:
+            raise ValueError('O envio aos participantes abre 15 minutos antes do fechamento.')
+        if BLOQUEAR_WHATSAPP_PALPITEIROS and len(tarefas) > LIMITE_TESTE_WHATSAPP:
+            resumo['limitados'] = len(tarefas) - LIMITE_TESTE_WHATSAPP
+            tarefas = tarefas[:LIMITE_TESTE_WHATSAPP]
+
+        def reservar(df):
+            novas = []
+            for tarefa in tarefas:
+                anteriores = df.loc[(df['Usuario'] == tarefa['Usuario']) & (df['GP'] == gp) &
+                                    (df['Tipo'] == tipo) & (df['Modo'] == tarefa['Modo']) &
+                                    (df['Limite'] == tarefa['Limite']) &
+                                    ~df['Estado'].isin(['Cancelado', 'Recusado'])] if not df.empty else pd.DataFrame()
+                if not anteriores.empty:
+                    resumo['ignorados'] += 1
+                    continue
+                novas.append({'Id': uuid4().hex, 'Usuario': tarefa['Usuario'], 'GP': gp, 'Tipo': tipo,
+                              'Limite': tarefa['Limite'], 'Modo': tarefa['Modo'],
+                              'Telefone_final': tarefa['Telefone'][-4:], 'Estado': 'Em envio',
+                              'Atualizado_em': datetime.now(pytz.UTC).isoformat()})
+            return (pd.concat([df, pd.DataFrame(novas)], ignore_index=True) if novas else None), novas
+        reservadas = _livro_whatsapp(reservar)
+        for linha in reservadas:
+            # Releitura antes de cada mensagem: quem palpitou no meio do lote é excluído.
+            palpites, _ = _ler_dados_remotos(ARQUIVO_DADOS)
+            gabaritos, _ = _ler_dados_remotos(ARQUIVO_GABARITOS)
+            prazo, pendentes, _ = preparar_lembretes_whatsapp(palpites, gabaritos, gp, tipo)
+            tarefa = next((p for p in pendentes if p['Usuario'] == linha['Usuario']), None)
+            if not prazo['aberto'] or tarefa is None:
+                resultados[linha['Id']] = 'Cancelado'
+                resumo['cancelados'] += 1
+                continue
+            resultados[linha['Id']] = 'Verificar'   # falha/timeout após a tentativa fica para conferência
+            estado, detalhe = _enviar_whatsapp_modelo(tarefa['Telefone'], montar_parametros_lembrete_whatsapp(tarefa))
+            resultados[linha['Id']] = estado
+            resumo[{'Aceito': 'aceitos', 'Recusado': 'recusados'}.get(estado, 'verificar')] += 1
+            if detalhe:
+                resumo['detalhes'].append(f"{linha['Usuario']}: {detalhe}")
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as erro:
+        logger.warning('Lote de lembretes WhatsApp interrompido (%s).', type(erro).__name__)
+        resumo['erro'] = str(erro) if isinstance(erro, ValueError) else \
+            'Não foi possível concluir o lote. Confira o controle de envios antes de continuar.'
+    finally:
+        if resultados:
+            def concluir(df):
+                novo = df.copy()
+                for identificador, estado in resultados.items():
+                    novo.loc[novo['Id'] == identificador, ['Estado', 'Atualizado_em']] = [estado, datetime.now(pytz.UTC).isoformat()]
+                return novo, None
+            try:
+                _livro_whatsapp(concluir)
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+                resumo['erro'] = 'Envios tentados, mas o controle final não foi atualizado. As reservas impedem duplicação.'
+    return resumo
+
+
+def _admin_whatsapp_api():
+    st.markdown('**Envio automático pela API oficial da Meta**')
+    st.warning('Em testes e travado. Com o número de teste da Meta (EUA) o envio para números do Brasil é recusado com o erro 130497; é preciso um número brasileiro registrado.')
+    configurado = bool(WHATSAPP_TOKEN and WHATSAPP_PHONE_ID)
+    if BLOQUEAR_WHATSAPP_PALPITEIROS:
+        st.info(f'Modo de testes ativo. Nenhuma mensagem chega aos participantes: os avisos vão somente ao número do administrador, no máximo {LIMITE_TESTE_WHATSAPP} por envio.')
+    if not configurado:
+        st.warning('Defina WHATSAPP_TOKEN e WHATSAPP_PHONE_ID nas variáveis de ambiente para habilitar os envios.')
+    if not normalizar_telefone_whatsapp(WHATSAPP_NUMERO_ADMIN):
+        st.warning('Defina WHATSAPP_NUMERO_ADMIN com DDI e DDD, por exemplo 5562999999999.')
+    st.caption(f'Modelo: {WHATSAPP_MODELO} · idioma: {WHATSAPP_IDIOMA} · API {WHATSAPP_API_VERSAO}')
+    with st.expander('Texto do modelo para cadastrar na Meta'):
+        st.code(MODELO_WHATSAPP_TEXTO, language=None)
+        st.caption('Categoria: Utilidade · Idioma: Português (BR) · Nome sugerido: lembrete_palpite. '
+                   'Exemplos das variáveis: Fulano · Abu Dhabi (Corrida Principal) · 06/12 às 09:59 · https://bolao-f1-2026.onrender.com/')
+    if st.button('Testar conexão (mensagem ao administrador)', key='whatsapp_testar', disabled=not configurado):
+        estado, detalhe = testar_conexao_whatsapp()
+        if estado == 'Aceito':
+            st.success('Pedido aceito pela Meta. Confirme se a mensagem chegou no WhatsApp do administrador: falhas de entrega (como o erro 130497) só aparecem depois, no painel da Meta.')
+        else:
+            st.error('A Meta não aceitou o envio.' + (f' {detalhe}' if detalhe else ''))
+    try:
+        palpites, _ = ler_dados(ARQUIVO_DADOS)
+        gabaritos, _ = ler_dados(ARQUIVO_GABARITOS)
+        gps = gps_disponiveis_palpite(gabaritos)
+        if not gps:
+            st.info('Não há sessões abertas com horário cadastrado.')
+            return
+        gp = st.selectbox('GP do lembrete', gps, key='wa_lembrete_gp')
+        tipos = [t for t in sessoes_disponiveis(gp) if estado_prazo_palpite(gp, t, gabaritos)['aberto']]
+        if not tipos:
+            st.info('Não há sessões abertas neste GP.')
+            return
+        tipo = st.selectbox('Sessão do lembrete', tipos, key='wa_lembrete_tipo')
+        prazo, tarefas, sem_telefone = preparar_lembretes_whatsapp(palpites, gabaritos, gp, tipo)
+        st.write(f"Janela de envio aos participantes: {prazo['limite'] - ANTECEDENCIA_WHATSAPP:%d/%m/%Y %H:%M:%S} até antes de {prazo['limite']:%H:%M:%S} (Brasília).")
+        if sem_telefone:
+            st.warning('Sem telefone válido cadastrado: ' + ', '.join(sem_telefone))
+        st.write(f'{len(tarefas)} palpiteiros ainda sem palpite e com telefone para envio.')
+        if tarefas:
+            st.dataframe(pd.DataFrame([{'Palpiteiro': t['Usuario'], 'Destino do envio': '••••' + t['Telefone'][-4:]} for t in tarefas]),
+                         use_container_width=True, hide_index=True)
+        controle, _ = ler_dados(ARQUIVO_WHATSAPP_LEMBRETES)
+        if not controle.empty:
+            st.dataframe(controle.loc[(controle['GP'] == gp) & (controle['Tipo'] == tipo),
+                                      ['Usuario', 'Modo', 'Estado', 'Atualizado_em']], use_container_width=True, hide_index=True)
+        st.caption('Aceito significa aceito pela Meta, não confirma a entrega. Recusado permite nova tentativa. Verificar ou Em envio bloqueia novas tentativas até conferência no painel da Meta.')
+        janela = prazo['aberto'] and (BLOQUEAR_WHATSAPP_PALPITEIROS or agora_brasilia() >= prazo['limite'] - ANTECEDENCIA_WHATSAPP)
+        if not janela:
+            st.info('O botão será liberado nos 15 minutos finais. Atualize o painel quando chegar o horário.')
+        if st.button('Enviar lembretes agora', key='enviar_lembretes_whatsapp', disabled=not tarefas or not janela or not configurado):
+            with st.spinner('Conferindo os palpites e enviando lembretes…'):
+                resumo = enviar_lembretes_whatsapp(gp, tipo)
+            if resumo['erro']:
+                st.error(resumo['erro'])
+            st.info(f"Aceitos pela Meta: {resumo['aceitos']}. Recusados: {resumo['recusados']}. Para conferir: {resumo['verificar']}. "
+                    f"Já reservados: {resumo['ignorados']}. Cancelados (palpitaram ou sessão fechada): {resumo['cancelados']}."
+                    + (f" Fora do limite de teste: {resumo['limitados']}." if resumo['limitados'] else ''))
+            for detalhe in resumo['detalhes']:
+                st.caption(detalhe)
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+        st.error('Não foi possível carregar o painel. Confira os dados e tente novamente.')
+
+
+DIAS_SEMANA_PT = ('segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo')
+
+
+def palpiteiros_pendentes(palpites, gp, tipo):
+    """Participantes sem palpite na sessão (palpite em outra sessão não conta)."""
+    enviados = set()
+    if not palpites.empty and {'Usuario', 'GP', 'Tipo'}.issubset(palpites.columns):
+        enviados = set(palpites.loc[(palpites['GP'] == gp) & (palpites['Tipo'] == tipo), 'Usuario'].dropna())
+    return [p for p in participantes if p not in enviados]
+
+
+def montar_mensagem_grupo_whatsapp(gp, tipo, limite, pendentes, agora=None):
+    """Texto pronto para colar no grupo (formatação do WhatsApp: *negrito*). None se ninguém falta."""
+    if not pendentes:
+        return None
+    limite = limite.astimezone(fuso_br)
+    urgente = limite - agora_brasilia(agora) <= timedelta(minutes=30)
+    titulo = next((e['Titulo'] for e in AGENDA_F1_2026 if e['GP'] == gp), gp)
+    linhas = ['⚠️ *ÚLTIMOS MINUTOS!*' if urgente else '🏁 *Bolão F1*',
+              f'*{titulo} · {tipo}*',
+              f'⏰ Palpites fecham {DIAS_SEMANA_PT[limite.weekday()]} ({limite:%d/%m}) às {limite:%H:%M} (Brasília).',
+              '', 'Ainda não palpitaram:']
+    linhas += [f'• {nome}' for nome in pendentes]
+    linhas += ['', f'👉 {URL_PLATAFORMA}']
+    return '\n'.join(linhas)
+
+
+def link_whatsapp_texto(texto):
+    """Abre o WhatsApp (app ou web) com o texto pronto; a pessoa escolhe o grupo e envia."""
+    return 'https://wa.me/?text=' + quote(texto, safe='')
+
+
+def admin_lembretes_grupo_whatsapp():
+    st.subheader('Mensagem pronta para o grupo do WhatsApp')
+    st.caption('Não depende de nenhuma integração: o app lista quem ainda não palpitou e monta o texto. Copie e cole no grupo, ou abra direto no WhatsApp.')
+    try:
+        palpites, _ = ler_dados(ARQUIVO_DADOS)
+        gabaritos, _ = ler_dados(ARQUIVO_GABARITOS)
+        gps = gps_disponiveis_palpite(gabaritos)
+        if not gps:
+            st.info('Não há sessões abertas com horário cadastrado.')
+            return
+        gp = st.selectbox('GP', gps, key='wa_grupo_gp')
+        tipos = [t for t in sessoes_disponiveis(gp) if estado_prazo_palpite(gp, t, gabaritos)['aberto']]
+        if not tipos:
+            st.info('Não há sessões abertas neste GP.')
+            return
+        tipo = st.selectbox('Sessão', tipos, key='wa_grupo_tipo')
+        prazo = estado_prazo_palpite(gp, tipo, gabaritos)
+        pendentes = palpiteiros_pendentes(palpites, gp, tipo)
+        mensagem = montar_mensagem_grupo_whatsapp(gp, tipo, prazo['limite'], pendentes)
+        if not mensagem:
+            st.success('Todos os palpiteiros já enviaram o palpite desta sessão.')
+            return
+        st.write(f'{len(pendentes)} de {len(participantes)} palpiteiros ainda sem palpite.')
+        st.code(mensagem, language=None)
+        st.markdown(f'[📲 Abrir no WhatsApp e escolher o grupo]({link_whatsapp_texto(mensagem)})')
+        st.caption('O botão de copiar fica no canto do quadro. Os dados podem levar até 20 segundos para refletir um palpite recém-enviado; confira antes de mandar. Nos 30 minutos finais o título muda para "ÚLTIMOS MINUTOS".')
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+        st.error('Não foi possível montar a mensagem. Confira os dados e tente novamente.')
+
+
+def admin_lembretes_whatsapp():
+    admin_lembretes_grupo_whatsapp()
+    with st.expander('Envio automático pela API oficial da Meta (em testes, travado)'):
+        _admin_whatsapp_api()
+
+
 def admin_emails_apuracao():
     st.subheader('E-mails de apuração do GP')
     st.caption('Modo de testes: os relatórios individuais são enviados somente para '+EMAIL_ADMIN+'. Os envios aos palpiteiros estão bloqueados.' if BLOQUEAR_EMAILS_PALPITEIROS else 'Compare o palpite com os gabaritos homologados e envie o total individual. As mensagens são enviadas ao e-mail cadastrado de quem palpitou no GP, com cópia oculta para o bolão.')
@@ -2790,10 +3120,10 @@ def tela_admin():
         return
     st.caption('Painel administrativo · acesso autorizado')
     # Radio executa apenas a seção ativa, ao contrário de cinco abas executadas a cada interação.
-    painel = st.radio('Painel',['Auditoria e edição','Histórico','Homologar resultado','Gabaritos salvos','Excluir registro','E-mails de apuração','Lembretes de palpites','Gerenciar fotos'],horizontal=True)
+    painel = st.radio('Painel',['Auditoria e edição','Histórico','Homologar resultado','Gabaritos salvos','Excluir registro','E-mails de apuração','Lembretes de palpites','Lembretes WhatsApp','Gerenciar fotos'],horizontal=True)
     {'Auditoria e edição':admin_auditoria,'Histórico':admin_historico,
      'Homologar resultado':admin_gabarito,'Gabaritos salvos':admin_gabaritos_salvos,
-     'Excluir registro':admin_excluir,'E-mails de apuração':admin_emails_apuracao,'Lembretes de palpites':admin_lembretes,'Gerenciar fotos':admin_fotos}[painel]()
+     'Excluir registro':admin_excluir,'E-mails de apuração':admin_emails_apuracao,'Lembretes de palpites':admin_lembretes,'Lembretes WhatsApp':admin_lembretes_whatsapp,'Gerenciar fotos':admin_fotos}[painel]()
 
 
 # ── Central pública de Fórmula 1: independente dos palpites do bolão ──
