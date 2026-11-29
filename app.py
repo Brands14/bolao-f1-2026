@@ -2975,6 +2975,24 @@ def link_whatsapp_texto(texto):
     return 'https://wa.me/?text=' + quote(texto, safe='')
 
 
+def mensagem_individual_whatsapp(nome, gp, tipo, limite, agora=None):
+    """Aviso pessoal para quem ainda não palpitou (um por conversa)."""
+    limite = limite.astimezone(fuso_br)
+    urgente = limite - agora_brasilia(agora) <= timedelta(minutes=30)
+    titulo = next((e['Titulo'] for e in AGENDA_F1_2026 if e['GP'] == gp), gp)
+    primeiro = str(nome).split()[0] if str(nome).split() else str(nome)
+    abertura = f'⚠️ {primeiro}, últimos minutos!' if urgente else f'Olá, {primeiro}! 🏁'
+    return (f'{abertura} Você ainda não palpitou no Bolão F1 para *{titulo} · {tipo}*. '
+            f'O prazo termina {DIAS_SEMANA_PT[limite.weekday()]} ({limite:%d/%m}) às {limite:%H:%M} (Brasília). '
+            f'Palpite aqui: {URL_PLATAFORMA}')
+
+
+def link_whatsapp_contato(telefone, texto):
+    """Abre a conversa direta com a pessoa, com o texto pronto. None se o telefone for inválido."""
+    numero = normalizar_telefone_whatsapp(telefone)
+    return f'https://wa.me/{numero}?text=' + quote(texto, safe='') if numero else None
+
+
 def admin_lembretes_grupo_whatsapp():
     st.subheader('Mensagem pronta para o grupo do WhatsApp')
     st.caption('Não depende de nenhuma integração: o app lista quem ainda não palpitou e monta o texto. Copie e cole no grupo, ou abra direto no WhatsApp.')
@@ -3001,6 +3019,23 @@ def admin_lembretes_grupo_whatsapp():
         st.code(mensagem, language=None)
         st.markdown(f'[📲 Abrir no WhatsApp e escolher o grupo]({link_whatsapp_texto(mensagem)})')
         st.caption('O botão de copiar fica no canto do quadro. Os dados podem levar até 20 segundos para refletir um palpite recém-enviado; confira antes de mandar. Nos 30 minutos finais o título muda para "ÚLTIMOS MINUTOS".')
+        st.markdown('**Avisar individualmente quem ainda não palpitou**')
+        minutos = max(0, int((prazo['limite'] - agora_brasilia()).total_seconds() // 60))
+        st.caption(f'Faltam {minutos} min para o fechamento. O ideal é avisar nos últimos 15 minutos. Cada botão abre a conversa direta com a pessoa, já com a mensagem pronta.')
+        telefones = _telefones_whatsapp()
+        if not telefones:
+            st.info('Para habilitar os botões individuais, cadastre a variável TELEFONES_WHATSAPP no Render (nome do palpiteiro e telefone com DDD).')
+        com_telefone, sem_telefone = [], []
+        for nome in pendentes:
+            link = link_whatsapp_contato(telefones.get(nome), mensagem_individual_whatsapp(nome, gp, tipo, prazo['limite']))
+            (com_telefone if link else sem_telefone).append((nome, link))
+        for nome, link in com_telefone:
+            st.markdown(f'• {nome} — [📲 Avisar no WhatsApp]({link})')
+        if telefones and sem_telefone:
+            st.warning('Sem telefone válido cadastrado: ' + ', '.join(n for n, _ in sem_telefone))
+        desconhecidos = [n for n in telefones if n not in participantes]
+        if desconhecidos:
+            st.warning('Nomes em TELEFONES_WHATSAPP que não existem no bolão (confira a grafia): ' + ', '.join(desconhecidos))
     except (OSError, ValueError, KeyError, TypeError, RuntimeError):
         st.error('Não foi possível montar a mensagem. Confira os dados e tente novamente.')
 
