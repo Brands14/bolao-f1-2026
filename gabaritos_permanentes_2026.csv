@@ -1,56 +1,57 @@
-GP,Tipo,Pole,P1,P2,P3,P4,P5,P6,P7,P8,P9,P10,VoltaRapida,PrimeiroAbandono,MaisUltrapassagens
-Austrália,Classificação Principal (Pole),Nenhum / Outro,,,,,,,,,,,,,
-Austrália,Corrida Principal,,George Russell,Kimi Antonelli,Charles Leclerc,Lewis Hamilton,Lando Norris,Max Verstappen,Oliver Bearman,Arvid Lindblad,Gabriel Bortoleto,Pierre Gasly,Max Verstappen,Isack Hadjar,Max Verstappen
-China,Qualy Sprint (Pole),George Russell,,,,,,,,,,,,,
-China,Corrida Sprint,,George Russell,Charles Leclerc,Lewis Hamilton,Lando Norris,Kimi Antonelli,Oscar Piastri,Liam Lawson,Oliver Bearman,,,,,
-China,Classificação Principal (Pole),Kimi Antonelli,,,,,,,,,,,,,
-China,Corrida Principal,,Kimi Antonelli,George Russell,Lewis Hamilton,Charles Leclerc,Gabriel Bortoleto,Pierre Gasly,Liam Lawson,Isack Hadjar,Carlos Sainz,Franco Colapinto,Kimi Antonelli,Lance Stroll,Carlos Sainz
-Japão,Classificação Principal (Pole),Kimi Antonelli,,,,,,,,,,,,,
-Japão,Corrida Principal,,Kimi Antonelli,Oscar Piastri,Charles Leclerc,George Russell,Lando Norris,Lewis Hamilton,Pierre Gasly,Max Verstappen,Liam Lawson,Esteban Ocon,Kimi Antonelli,Oliver Bearman,Liam Lawson
-Miami,Qualy Sprint (Pole),Lando Norris,,,,,,,,,,,,,
-Miami,Classificação Principal (Pole),Kimi Antonelli,,,,,,,,,,,,,
-Miami,Corrida Sprint,,Lando Norris,Oscar Piastri,Charles Leclerc,George Russell,Max Verstappen,Kimi Antonelli,Lewis Hamilton,Pierre Gasly,,,,,
-Miami,Corrida Sprint,,Lando Norris,Oscar Piastri,Charles Leclerc,George Russell,Max Verstappen,Kimi Antonelli,Lewis Hamilton,Pierre Gasly,,,,,
-Miami,Corrida Principal,,Kimi Antonelli,Lando Norris,Oscar Piastri,George Russell,Max Verstappen,Lewis Hamilton,Franco Colapinto,Charles Leclerc,Carlos Sainz,Alex Albon,Lando Norris,Isack Hadjar,Gabriel Bortoleto
-Canadá,Classificação Principal (Pole),George Russell,,,,,,,,,,,,,
-Canadá,Qualy Sprint (Pole),George Russell,,,,,,,,,,,,,
-Canadá,Corrida Sprint,,George Russell,Lando Norris,Kimi Antonelli,Oscar Piastri,Charles Leclerc,Lewis Hamilton,Max Verstappen,Arvid Lindblad,,,,,
-Canadá,Corrida Principal,,Kimi Antonelli,Lewis Hamilton,Max Verstappen,Charles Leclerc,Isack Hadjar,Franco Colapinto,Liam Lawson,Pierre Gasly,Carlos Sainz,Oliver Bearman,Kimi Antonelli,Sergio Pérez,Oliver Bearman
-Mônaco,Classificação Principal (Pole),Kimi Antonelli,,,,,,,,,,,,,
-Espanha,Classificação Principal (Pole),George Russell,,,,,,,,,,,,,
-Espanha,Corrida Principal,,Lewis Hamilton,George Russell,Lando Norris,Max Verstappen,Oscar Piastri,Isack Hadjar,Pierre Gasly,Liam Lawson,Arvid Lindblad,Franco Colapinto,Lewis Hamilton,Lance Stroll,Pierre Gasly
-Áustria,Classificação Principal (Pole),George Russell,,,,,,,,,,,,,
-Áustria,Corrida Principal,,George Russell,Max Verstappen,Kimi Antonelli,Oscar Piastri,Lewis Hamilton,Isack Hadjar,Lando Norris,Charles Leclerc,Liam Lawson,Arvid Lindblad,Kimi Antonelli,Valtteri Bottas,Max Verstappen
-Reino Unido,Classificação Principal (Pole),Kimi Antonelli,,,,,,,,,,,,,
-Reino Unido,Corrida Principal,,Charles Leclerc,George Russell,Lewis Hamilton,Lando Norris,Isack Hadjar,Liam Lawson,Arvid Lindblad,Gabriel Bortoleto,Franco Colapinto,Pierre Gasly,Kimi Antonelli,Nico Hülkenberg,Franco Colapinto
-Reino Unido,Qualy Sprint (Pole),Lewis Hamilton,,,,,,,,,,,,,
-Reino Unido,Corrida Sprint,,Kimi Antonelli,Lewis Hamilton,Lando Norris,George Russell,Charles Leclerc,Max Verstappen,Oscar Piastri,Liam Lawson,,,,,
-Bélgica,Classificação Principal (Pole),Kimi Antonelli,,,,,,,,,,,,,
-Bélgica,Corrida Principal,,Kimi Antonelli,Charles Leclerc,Max Verstappen,Lewis Hamilton,Oscar Piastri,Isack Hadjar,Lando Norris,Gabriel Bortoleto,Arvid Lindblad,Franco Colapinto,Lando Norris,George Russell,Isack Hadjar
-Hungria,Classificação Principal (Pole),Lando Norris,,,,,,,,,,,,,
-Hungria,Corrida Principal,,Lando Norris,Max Verstappen,Kimi Antonelli,Charles Leclerc,Lewis Hamilton,Isack Hadjar,George Russell,Liam Lawson,Nico Hülkenberg,Arvid Lindblad,Charles Leclerc,Valtteri Bottas,George Russell
-Holanda,Qualy Sprint (Pole),George Russell,,,,,,,,,,,,,
-Holanda,Classificação Principal (Pole),Lando Norris,,,,,,,,,,,,,
-Holanda,Corrida Sprint,,George Russell,Charles Leclerc,Lando Norris,Kimi Antonelli,Oscar Piastri,Max Verstappen,Lewis Hamilton,Pierre Gasly,,,,,
-Holanda,Corrida Principal,,Lando Norris,Kimi Antonelli,George Russell,Lewis Hamilton,Charles Leclerc,Oscar Piastri,Liam Lawson,Nico Hülkenberg,Fernando Alonso,Pierre Gasly,Charles Leclerc,Max Verstappen,Fernando Alonso
-Mônaco,Corrida Principal,,Kimi Antonelli,Lewis Hamilton,Isack Hadjar,Oscar Piastri,Liam Lawson,Arvid Lindblad,Pierre Gasly,Alex Albon,Esteban Ocon,Fernando Alonso,Kimi Antonelli,Max Verstappen,Gabriel Bortoleto
-Azerbaijão,Corrida Principal,,George Russell,Max Verstappen,Isack Hadjar,Charles Leclerc,Kimi Antonelli,Lewis Hamilton,Arvid Lindblad,Esteban Ocon,Oliver Bearman,Carlos Sainz,George Russell,Lance Stroll,Kimi Antonelli
-Itália,Classificação Principal (Pole),Pierre Gasly,,,,,,,,,,,,,
-Itália,Corrida Principal,,Kimi Antonelli,George Russell,Max Verstappen,Lando Norris,Oscar Piastri,Lewis Hamilton,Pierre Gasly,Arvid Lindblad,Franco Colapinto,Yuki Tsunoda,Kimi Antonelli,Lance Stroll,Kimi Antonelli
-Madrid,Classificação Principal (Pole),Lando Norris,,,,,,,,,,,,,
-Madrid,Corrida Principal,,Kimi Antonelli,Max Verstappen,Lando Norris,Charles Leclerc,George Russell,Liam Lawson,Franco Colapinto,Oscar Piastri,Arvid Lindblad,Nico Hülkenberg,George Russell,Lewis Hamilton,
-Azerbaijão,Classificação Principal (Pole),George Russell,,,,,,,,,,,,,
-Bahrein (Malásia / Sepang),Classificação Principal (Pole),Max Verstappen,,,,,,,,,,,,,
-Bahrein (Malásia / Sepang),Corrida Principal,,Max Verstappen,Kimi Antonelli,Lewis Hamilton,Charles Leclerc,Isack Hadjar,Oscar Piastri,Liam Lawson,Fernando Alonso,Lando Norris,Arvid Lindblad,Max Verstappen,Valtteri Bottas,Arvid Lindblad
-Singapura,Classificação Principal (Pole),Max Verstappen,,,,,,,,,,,,,
-Singapura,Qualy Sprint (Pole),Max Verstappen,,,,,,,,,,,,,
-Singapura,Corrida Sprint,,Max Verstappen,Lewis Hamilton,Charles Leclerc,Kimi Antonelli,Liam Lawson,Oliver Bearman,Nico Hülkenberg,Lando Norris,,,,,
-Singapura,Corrida Principal,,Max Verstappen,Charles Leclerc,Kimi Antonelli,Lando Norris,Oscar Piastri,Lewis Hamilton,Liam Lawson,Nico Hülkenberg,George Russell,Isack Hadjar,Charles Leclerc,Gabriel Bortoleto,Isack Hadjar
-EUA (Austin),Classificação Principal (Pole),Kimi Antonelli,,,,,,,,,,,,,
-EUA (Austin),Corrida Principal,,Kimi Antonelli,Charles Leclerc,Max Verstappen,Lewis Hamilton,Lando Norris,Isack Hadjar,Oscar Piastri,George Russell,Liam Lawson,Pierre Gasly,Charles Leclerc,Oliver Bearman,Gabriel Bortoleto
-México,Corrida Principal,,Max Verstappen,Lewis Hamilton,Kimi Antonelli,Charles Leclerc,Lando Norris,George Russell,Liam Lawson,Gabriel Bortoleto,Isack Hadjar,Ryo Hirakawa,Lewis Hamilton,Fernando Alonso,Liam Lawson
-México,Classificação Principal (Pole),Lewis Hamilton,,,,,,,,,,,,,
-Brasil,Classificação Principal (Pole),Lando Norris,,,,,,,,,,,,,
-Brasil,Corrida Principal,,Lando Norris,Max Verstappen,Isack Hadjar,George Russell,Kimi Antonelli,Oscar Piastri,Liam Lawson,Charles Leclerc,Lewis Hamilton,Nico Hülkenberg,Kimi Antonelli,Valtteri Bottas,Max Verstappen
-Las Vegas,Classificação Principal (Pole),Kimi Antonelli,,,,,,,,,,,,,
-Las Vegas,Corrida Principal,,Max Verstappen,Lando Norris,Oscar Piastri,Kimi Antonelli,Pierre Gasly,Franco Colapinto,Lewis Hamilton,Carlos Sainz,George Russell,Charles Leclerc,Liam Lawson,Alex Albon,Oscar Piastri
+GP,Tipo,Pole,P1,P2,P3,P4,P5,P6,P7,P8,P9,P10,VoltaRapida,PrimeiroAbandono,MaisUltrapassagens,Origem
+Austrália,Classificação Principal (Pole),Nenhum / Outro,,,,,,,,,,,,,,
+Austrália,Corrida Principal,,George Russell,Kimi Antonelli,Charles Leclerc,Lewis Hamilton,Lando Norris,Max Verstappen,Oliver Bearman,Arvid Lindblad,Gabriel Bortoleto,Pierre Gasly,Max Verstappen,Isack Hadjar,Max Verstappen,
+China,Qualy Sprint (Pole),George Russell,,,,,,,,,,,,,,
+China,Corrida Sprint,,George Russell,Charles Leclerc,Lewis Hamilton,Lando Norris,Kimi Antonelli,Oscar Piastri,Liam Lawson,Oliver Bearman,,,,,,
+China,Classificação Principal (Pole),Kimi Antonelli,,,,,,,,,,,,,,
+China,Corrida Principal,,Kimi Antonelli,George Russell,Lewis Hamilton,Charles Leclerc,Gabriel Bortoleto,Pierre Gasly,Liam Lawson,Isack Hadjar,Carlos Sainz,Franco Colapinto,Kimi Antonelli,Lance Stroll,Carlos Sainz,
+Japão,Classificação Principal (Pole),Kimi Antonelli,,,,,,,,,,,,,,
+Japão,Corrida Principal,,Kimi Antonelli,Oscar Piastri,Charles Leclerc,George Russell,Lando Norris,Lewis Hamilton,Pierre Gasly,Max Verstappen,Liam Lawson,Esteban Ocon,Kimi Antonelli,Oliver Bearman,Liam Lawson,
+Miami,Qualy Sprint (Pole),Lando Norris,,,,,,,,,,,,,,
+Miami,Classificação Principal (Pole),Kimi Antonelli,,,,,,,,,,,,,,
+Miami,Corrida Sprint,,Lando Norris,Oscar Piastri,Charles Leclerc,George Russell,Max Verstappen,Kimi Antonelli,Lewis Hamilton,Pierre Gasly,,,,,,
+Miami,Corrida Sprint,,Lando Norris,Oscar Piastri,Charles Leclerc,George Russell,Max Verstappen,Kimi Antonelli,Lewis Hamilton,Pierre Gasly,,,,,,
+Miami,Corrida Principal,,Kimi Antonelli,Lando Norris,Oscar Piastri,George Russell,Max Verstappen,Lewis Hamilton,Franco Colapinto,Charles Leclerc,Carlos Sainz,Alex Albon,Lando Norris,Isack Hadjar,Gabriel Bortoleto,
+Canadá,Classificação Principal (Pole),George Russell,,,,,,,,,,,,,,
+Canadá,Qualy Sprint (Pole),George Russell,,,,,,,,,,,,,,
+Canadá,Corrida Sprint,,George Russell,Lando Norris,Kimi Antonelli,Oscar Piastri,Charles Leclerc,Lewis Hamilton,Max Verstappen,Arvid Lindblad,,,,,,
+Canadá,Corrida Principal,,Kimi Antonelli,Lewis Hamilton,Max Verstappen,Charles Leclerc,Isack Hadjar,Franco Colapinto,Liam Lawson,Pierre Gasly,Carlos Sainz,Oliver Bearman,Kimi Antonelli,Sergio Pérez,Oliver Bearman,
+Mônaco,Classificação Principal (Pole),Kimi Antonelli,,,,,,,,,,,,,,
+Espanha,Classificação Principal (Pole),George Russell,,,,,,,,,,,,,,
+Espanha,Corrida Principal,,Lewis Hamilton,George Russell,Lando Norris,Max Verstappen,Oscar Piastri,Isack Hadjar,Pierre Gasly,Liam Lawson,Arvid Lindblad,Franco Colapinto,Lewis Hamilton,Lance Stroll,Pierre Gasly,
+Áustria,Classificação Principal (Pole),George Russell,,,,,,,,,,,,,,
+Áustria,Corrida Principal,,George Russell,Max Verstappen,Kimi Antonelli,Oscar Piastri,Lewis Hamilton,Isack Hadjar,Lando Norris,Charles Leclerc,Liam Lawson,Arvid Lindblad,Kimi Antonelli,Valtteri Bottas,Max Verstappen,
+Reino Unido,Classificação Principal (Pole),Kimi Antonelli,,,,,,,,,,,,,,
+Reino Unido,Corrida Principal,,Charles Leclerc,George Russell,Lewis Hamilton,Lando Norris,Isack Hadjar,Liam Lawson,Arvid Lindblad,Gabriel Bortoleto,Franco Colapinto,Pierre Gasly,Kimi Antonelli,Nico Hülkenberg,Franco Colapinto,
+Reino Unido,Qualy Sprint (Pole),Lewis Hamilton,,,,,,,,,,,,,,
+Reino Unido,Corrida Sprint,,Kimi Antonelli,Lewis Hamilton,Lando Norris,George Russell,Charles Leclerc,Max Verstappen,Oscar Piastri,Liam Lawson,,,,,,
+Bélgica,Classificação Principal (Pole),Kimi Antonelli,,,,,,,,,,,,,,
+Bélgica,Corrida Principal,,Kimi Antonelli,Charles Leclerc,Max Verstappen,Lewis Hamilton,Oscar Piastri,Isack Hadjar,Lando Norris,Gabriel Bortoleto,Arvid Lindblad,Franco Colapinto,Lando Norris,George Russell,Isack Hadjar,
+Hungria,Classificação Principal (Pole),Lando Norris,,,,,,,,,,,,,,
+Hungria,Corrida Principal,,Lando Norris,Max Verstappen,Kimi Antonelli,Charles Leclerc,Lewis Hamilton,Isack Hadjar,George Russell,Liam Lawson,Nico Hülkenberg,Arvid Lindblad,Charles Leclerc,Valtteri Bottas,George Russell,
+Holanda,Qualy Sprint (Pole),George Russell,,,,,,,,,,,,,,
+Holanda,Classificação Principal (Pole),Lando Norris,,,,,,,,,,,,,,
+Holanda,Corrida Sprint,,George Russell,Charles Leclerc,Lando Norris,Kimi Antonelli,Oscar Piastri,Max Verstappen,Lewis Hamilton,Pierre Gasly,,,,,,
+Holanda,Corrida Principal,,Lando Norris,Kimi Antonelli,George Russell,Lewis Hamilton,Charles Leclerc,Oscar Piastri,Liam Lawson,Nico Hülkenberg,Fernando Alonso,Pierre Gasly,Charles Leclerc,Max Verstappen,Fernando Alonso,
+Mônaco,Corrida Principal,,Kimi Antonelli,Lewis Hamilton,Isack Hadjar,Oscar Piastri,Liam Lawson,Arvid Lindblad,Pierre Gasly,Alex Albon,Esteban Ocon,Fernando Alonso,Kimi Antonelli,Max Verstappen,Gabriel Bortoleto,
+Azerbaijão,Corrida Principal,,George Russell,Max Verstappen,Isack Hadjar,Charles Leclerc,Kimi Antonelli,Lewis Hamilton,Arvid Lindblad,Esteban Ocon,Oliver Bearman,Carlos Sainz,George Russell,Lance Stroll,Kimi Antonelli,
+Itália,Classificação Principal (Pole),Pierre Gasly,,,,,,,,,,,,,,
+Itália,Corrida Principal,,Kimi Antonelli,George Russell,Max Verstappen,Lando Norris,Oscar Piastri,Lewis Hamilton,Pierre Gasly,Arvid Lindblad,Franco Colapinto,Yuki Tsunoda,Kimi Antonelli,Lance Stroll,Kimi Antonelli,
+Madrid,Classificação Principal (Pole),Lando Norris,,,,,,,,,,,,,,
+Madrid,Corrida Principal,,Kimi Antonelli,Max Verstappen,Lando Norris,Charles Leclerc,George Russell,Liam Lawson,Franco Colapinto,Oscar Piastri,Arvid Lindblad,Nico Hülkenberg,George Russell,Lewis Hamilton,,
+Azerbaijão,Classificação Principal (Pole),George Russell,,,,,,,,,,,,,,
+Bahrein (Malásia / Sepang),Classificação Principal (Pole),Max Verstappen,,,,,,,,,,,,,,
+Bahrein (Malásia / Sepang),Corrida Principal,,Max Verstappen,Kimi Antonelli,Lewis Hamilton,Charles Leclerc,Isack Hadjar,Oscar Piastri,Liam Lawson,Fernando Alonso,Lando Norris,Arvid Lindblad,Max Verstappen,Valtteri Bottas,Arvid Lindblad,
+Singapura,Classificação Principal (Pole),Max Verstappen,,,,,,,,,,,,,,
+Singapura,Qualy Sprint (Pole),Max Verstappen,,,,,,,,,,,,,,
+Singapura,Corrida Sprint,,Max Verstappen,Lewis Hamilton,Charles Leclerc,Kimi Antonelli,Liam Lawson,Oliver Bearman,Nico Hülkenberg,Lando Norris,,,,,,
+Singapura,Corrida Principal,,Max Verstappen,Charles Leclerc,Kimi Antonelli,Lando Norris,Oscar Piastri,Lewis Hamilton,Liam Lawson,Nico Hülkenberg,George Russell,Isack Hadjar,Charles Leclerc,Gabriel Bortoleto,Isack Hadjar,
+EUA (Austin),Classificação Principal (Pole),Kimi Antonelli,,,,,,,,,,,,,,
+EUA (Austin),Corrida Principal,,Kimi Antonelli,Charles Leclerc,Max Verstappen,Lewis Hamilton,Lando Norris,Isack Hadjar,Oscar Piastri,George Russell,Liam Lawson,Pierre Gasly,Charles Leclerc,Oliver Bearman,Gabriel Bortoleto,
+México,Corrida Principal,,Max Verstappen,Lewis Hamilton,Kimi Antonelli,Charles Leclerc,Lando Norris,George Russell,Liam Lawson,Gabriel Bortoleto,Isack Hadjar,Ryo Hirakawa,Lewis Hamilton,Fernando Alonso,Liam Lawson,
+México,Classificação Principal (Pole),Lewis Hamilton,,,,,,,,,,,,,,
+Brasil,Classificação Principal (Pole),Lando Norris,,,,,,,,,,,,,,
+Brasil,Corrida Principal,,Lando Norris,Max Verstappen,Isack Hadjar,George Russell,Kimi Antonelli,Oscar Piastri,Liam Lawson,Charles Leclerc,Lewis Hamilton,Nico Hülkenberg,Kimi Antonelli,Valtteri Bottas,Max Verstappen,
+Las Vegas,Classificação Principal (Pole),Kimi Antonelli,,,,,,,,,,,,,,
+Las Vegas,Corrida Principal,,Max Verstappen,Lando Norris,Oscar Piastri,Kimi Antonelli,Pierre Gasly,Franco Colapinto,Lewis Hamilton,Carlos Sainz,George Russell,Charles Leclerc,Liam Lawson,Alex Albon,Oscar Piastri,
+Catar,Classificação Principal (Pole),George Russell,,,,,,,,,,,,,,OpenF1 (automático)
