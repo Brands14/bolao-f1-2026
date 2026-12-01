@@ -1298,6 +1298,65 @@ button[kind="primary"], button[data-testid="stBaseButton-primaryFormSubmit"] {ba
 '''
 
 
+TEMA_2027 = '''
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Titillium+Web:wght@600;700;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Layout 2027: fontes, menu em pílulas, opções legíveis e cartões da tela de Início */
+.stApp {background:#0b1220; font-family:Inter,system-ui,sans-serif;}
+.stApp h1, .stApp h2, .stApp h3, .stApp h4, [data-testid="stMetricValue"], .podium .score, .row-points {font-family:'Titillium Web',Inter,sans-serif!important; letter-spacing:0!important;}
+/* Opções em pílulas. Streamlit novo: stRadioOption (data-selected); antigo: baseweb radio. */
+[data-testid="stRadio"] [role="radiogroup"] {background:transparent!important; border:0!important; padding:2px 0 8px!important; gap:6px!important; flex-wrap:wrap;}
+label[data-testid="stRadioOption"] > div > div:first-child, [data-testid="stRadio"] label[data-baseweb="radio"] > div:first-of-type {display:none!important;}
+label[data-testid="stRadioOption"], [data-testid="stRadio"] label[data-baseweb="radio"] {background:#141f33!important; border-radius:999px!important; padding:9px 16px!important; min-height:40px; display:flex; align-items:center; cursor:pointer; margin:0!important;}
+label[data-testid="stRadioOption"] p, [data-testid="stRadio"] label[data-baseweb="radio"] p {color:#dfe6f1!important; font-weight:600; white-space:nowrap; margin:0;}
+label[data-testid="stRadioOption"][data-selected="true"], [data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) {background:#d42f27!important;}
+label[data-testid="stRadioOption"][data-selected="true"] p, [data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) p {color:#ffffff!important; font-weight:700;}
+.st-key-navegacao {width:100%!important;}
+.st-key-navegacao [role="radiogroup"] {flex-wrap:nowrap!important; overflow-x:auto; border-bottom:1px solid #1d2a40!important; border-radius:0!important; padding-bottom:12px!important; scrollbar-width:none;}
+.st-key-navegacao label[data-testid="stRadioOption"], .st-key-navegacao label[data-baseweb="radio"] {flex:none;}
+.st-key-navegacao label[data-testid="stRadioOption"][data-selected="true"], .st-key-navegacao label[data-baseweb="radio"]:has(input:checked) {background:#eef2f8!important;}
+.st-key-navegacao label[data-testid="stRadioOption"][data-selected="true"] p, .st-key-navegacao label[data-baseweb="radio"]:has(input:checked) p {color:#0b1220!important;}
+button[data-testid="stBaseButton-secondary"], button[data-testid="stBaseButton-secondaryFormSubmit"] {background:#141f33!important; color:#eef2f8!important; border:1px solid #2b3c57!important;}
+button[data-testid="stBaseButton-secondary"] p {color:#eef2f8!important;}
+[data-testid="stWidgetLabel"] p {color:#c7d0de!important;}
+[data-testid="stSelectbox"] [role="group"], [data-testid="stTextInput"] [data-baseweb="input"], [data-testid="stTextInput"] input {background:#111c2d!important; border-color:#344157!important; border-radius:10px!important; color:#f2f5fb!important;}
+[data-testid="stSelectbox"] input {color:#f2f5fb!important; background:transparent!important;}
+[data-testid="stSelectbox"] button svg {fill:#c7d0de!important;}
+[role="listbox"] {background:#141f33!important; color:#eef2f8!important; border:1px solid #2b3c57!important;}
+[role="listbox"] [role="option"] {color:#eef2f8!important;}
+[role="listbox"] [role="option"][data-focused="true"], [role="listbox"] [role="option"][aria-selected="true"] {background:#1f2d46!important;}
+.podium-row {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; align-items:end; margin:6px 0 10px;}
+.podium-row .podium {margin:0; min-height:0;}
+@media(max-width:640px) {.podium-row {gap:6px;} .podium-row .podium {padding:12px 8px; text-align:center;} .podium-row .podium h3 {font-size:13px; margin:6px 0 2px;} .podium-row .podium .score {font-size:17px;} .podium-row .podium .score small, .podium-row .podium .team-name, .podium-row .podium .gap, .podium-row .podium .rank, .podium-row .podium .movement {display:none;} .podium-row .avatar {margin:0 auto;}}
+.brand {justify-content:space-between;}
+.brand-name {color:#eef2f8;}
+@media(max-width:640px) {.block-container {padding-top:3.4rem!important;}}
+.brand-left {display:flex; align-items:center; gap:12px;}
+.stat-row {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:4px 0 14px;}
+.stat-row>div {background:#141f33; border:1px solid #26364f; border-radius:14px; padding:12px;}
+.stat-row small {display:block; color:#a9b4c6; font-size:11px;}
+.stat-row strong {font-family:'Titillium Web',Inter,sans-serif; font-size:24px; line-height:1.2;}
+button[kind="primary"], button[data-testid="stBaseButton-primaryFormSubmit"], button[data-testid="stBaseButton-primary"] {background:#d42f27!important; border-color:#d42f27!important; color:#fff!important; min-height:48px; border-radius:12px!important;}
+.user-chip {display:flex; align-items:center; justify-content:flex-end; gap:8px; font-weight:700; margin:6px 0;}
+.open-card {background:#141f33; border:1px solid #26364f; border-radius:18px; padding:16px; margin:4px 0 12px;}
+.open-title {font-size:11px; font-weight:800; letter-spacing:.16em; color:#ff8f88; margin-bottom:8px;}
+.open-row {display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 0; border-top:1px solid #22314a;}
+.open-row:first-of-type {border-top:0;}
+.open-row strong {display:block; font-size:15px;}
+.open-row small {color:#a9b4c6; font-size:12px;}
+.open-row span {flex:none; font-size:12px; font-weight:700; padding:6px 10px; border-radius:999px;}
+.open-todo span {background:#3a2a10; color:#ffd29a;}
+.open-done span {background:#12352a; color:#9fe3c4;}
+.ranking-me {outline:1px solid #ff8f88; border-radius:14px;}
+.result-grid {display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; margin:6px 0 10px;}
+.result-grid>div {background:#141f33; border:1px solid #26364f; border-radius:12px; padding:10px 12px;}
+.result-grid small {display:block; color:#a9b4c6; font-size:11px;}
+.result-grid strong {font-size:15px;}
+.result-grid .result-mine {background:#1b2a42; border-color:#ff8f88;}
+</style>'''
+
+
 def estilo_paddock():
     bandeira,carro,trofeu = arte_f1('bandeira'),arte_f1('carro'),arte_f1('trofeu')
     return '''<style>
@@ -1458,13 +1517,15 @@ a.race-row:hover, a.race-row:focus-visible {background:#1b2b42; outline:2px soli
 </style>'''
 
 
-def cabecalho():
-    st.markdown(CSS + estilo_paddock(), unsafe_allow_html=True)
+def cabecalho(nome=None):
+    st.markdown(CSS + estilo_paddock() + TEMA_2027, unsafe_allow_html=True)
     logo = logo_grupo()
     marca = f'<img class="brand-logo" src="{escape(logo, quote=True)}" alt="Logo do grupo"/>' if logo else '<div class="brand-mark">F1</div>'
-    st.markdown(f'<div class="brand">{marca}<div class="brand-name">BOLÃO 2026<small>SEU PALPITE. SUA DISPUTA.</small></div></div>', unsafe_allow_html=True)
-    return st.radio('Navegação', ['Enviar Palpite','Meus Palpites','Classificações','Administrador','Fórmula 1'],
-                    horizontal=True, label_visibility='collapsed', key='navegacao')
+    usuario = f'<div class="user-chip">{avatar_html(nome, "mini")}<span>{escape(nome.split()[0])}</span></div>' if nome else ''
+    st.markdown(f'<div class="brand"><div class="brand-left">{marca}<div class="brand-name">BOLÃO 2026<small>SEU PALPITE. SUA DISPUTA.</small></div></div>{usuario}</div>', unsafe_allow_html=True)
+    if nome is None:
+        return None
+    return st.radio('Navegação', MENU_PRINCIPAL, horizontal=True, label_visibility='collapsed', key='navegacao')
 
 
 def hero(titulo, descricao, etiqueta='TEMPORADA 2026'):
@@ -1521,8 +1582,9 @@ def selecionar_piloto(campo,existente,contexto):
     atual = existente.get(campo,'')
     opcoes = opcoes_pilotos(atual,historico=not contexto.startswith('envio_'))
     valor = str(atual).strip() if pd.notna(atual) else ''
+    extra = {'placeholder': 'Escolha o piloto'} if 'placeholder' in inspect.signature(st.selectbox).parameters else {}
     return st.selectbox(ROTULOS[campo],opcoes,index=opcoes.index(valor) if valor in opcoes else 0,
-                        key=f'{contexto}_{campo}',format_func=rotulo_piloto)
+                        key=f'{contexto}_{campo}',format_func=rotulo_piloto,**extra)
 
 
 def formulario_pilotos(tipo, existente, contexto, fotos=False):
@@ -1773,15 +1835,153 @@ def ativar_relogio_prazos():
     componente(interval=60000,counter=st.session_state.get(chave,0),default=0,key=chave)
 
 
-def tela_enviar():
+# ── Entrada do palpiteiro (nome + e-mail cadastrado) e tela de Início ──
+MENU_PRINCIPAL = ['Início', 'Palpitar', 'Classificação', 'Fórmula 1', 'Meus palpites', 'Administrador']
+MAX_TENTATIVAS_ENTRADA = 5
+ESPERA_APOS_TENTATIVAS = timedelta(minutes=2)
+
+
+def participante_logado():
+    nome = st.session_state.get('participante')
+    return nome if nome in participantes else None
+
+
+def sair_do_bolao():
+    for chave in ('participante', 'participante_email', 'navegacao'):
+        st.session_state.pop(chave, None)
+
+
+def tela_entrada():
+    hero('Bem-vindo ao bolão.', 'Entre com seu nome e o e-mail cadastrado. Seus palpites, sua posição e seus resultados ficam a um toque.', 'ENTRADA DO PALPITEIRO')
+    bloqueio = st.session_state.get('entrada_bloqueada_ate')
+    if bloqueio and agora_brasilia() < bloqueio:
+        st.warning(f'Muitas tentativas. Tente de novo depois das {bloqueio:%H:%M}.')
+        return
+    with st.form('entrada'):
+        extra = {'placeholder': 'Selecione seu nome'} if 'placeholder' in inspect.signature(st.selectbox).parameters else {}
+        nome = st.selectbox('Quem é você?', ['']+participantes, key='entrada_nome', **extra)
+        email = st.text_input('E-mail cadastrado', type='password', key='entrada_email')
+        entrar = st.form_submit_button('Entrar no bolão', type='primary', use_container_width=True)
+    st.caption('É o mesmo e-mail usado para confirmar os palpites. Ninguém mais vê.')
+    if not entrar:
+        return
+    if nome and _email_valido(nome, email):
+        st.session_state['participante'] = nome
+        st.session_state['participante_email'] = email.strip()
+        st.session_state.pop('entrada_tentativas', None)
+        st.rerun()
+    tentativas = st.session_state.get('entrada_tentativas', 0) + 1
+    st.session_state['entrada_tentativas'] = tentativas
+    if tentativas >= MAX_TENTATIVAS_ENTRADA:
+        st.session_state['entrada_bloqueada_ate'] = agora_brasilia() + ESPERA_APOS_TENTATIVAS
+        st.session_state['entrada_tentativas'] = 0
+    st.error('Nome ou e-mail não confere com o cadastro.')
+
+
+def sessoes_abertas_do_participante(nome, palpites, gabaritos, agora=None):
+    """Sessões com prazo aberto, da que fecha primeiro para a última, e se o participante já palpitou."""
+    instante = agora_brasilia(agora)
+    abertas = []
+    for gp in gps_disponiveis_palpite(gabaritos, instante):
+        for tipo in sessoes_disponiveis(gp):
+            estado = estado_prazo_palpite(gp, tipo, gabaritos, instante)
+            if estado['aberto']:
+                abertas.append({'GP': gp, 'Tipo': tipo, 'Limite': estado['limite'],
+                                'Enviado': bool(ultimo_registro(palpites, gp, tipo, nome))})
+    return sorted(abertas, key=lambda s: s['Limite'])
+
+
+def _ir_para_palpite(gp, tipo):
+    st.session_state['navegacao'] = 'Palpitar'
+    st.session_state['envio_gp'] = gp
+    st.session_state['envio_tipo'] = tipo
+
+
+def _prazo_curto(limite, agora=None):
+    falta = limite - agora_brasilia(agora)
+    dias, resto = divmod(max(0, int(falta.total_seconds())), 86400)
+    horas, resto = divmod(resto, 3600)
+    return f'{dias}d {horas}h' if dias else (f'{horas}h {resto // 60}min' if horas else f'{resto // 60} min')
+
+
+def cartao_meus_palpites_abertos(nome, palpites, gabaritos):
+    abertas = sessoes_abertas_do_participante(nome, palpites, gabaritos)
+    if not abertas:
+        st.info('Nenhuma sessão com palpite aberto agora. Acompanhe a classificação e a Central F1.')
+        return
+    dias = ('seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom')
+    linhas = ''.join(
+        f'<div class="open-row {"open-done" if s["Enviado"] else "open-todo"}"><div><strong>GP {escape(s["GP"])} · {escape(s["Tipo"])}</strong>'
+        f'<small>Fecha {dias[s["Limite"].weekday()]} {s["Limite"]:%d/%m} às {s["Limite"]:%H:%M} · faltam {_prazo_curto(s["Limite"])}</small></div>'
+        f'<span>{"Palpite enviado" if s["Enviado"] else "Falta palpitar"}</span></div>' for s in abertas)
+    st.markdown(f'<section class="open-card" aria-label="Seus palpites abertos"><div class="open-title">SEUS PALPITES ABERTOS</div>{linhas}</section>', unsafe_allow_html=True)
+    pendente = next((s for s in abertas if not s['Enviado']), None)
+    alvo = pendente or abertas[0]
+    st.button('Fazer meu palpite →' if pendente else 'Revisar meu palpite →', type='primary', use_container_width=True,
+              key='inicio_palpitar', on_click=_ir_para_palpite, args=(alvo['GP'], alvo['Tipo']))
+
+
+def resumo_do_participante(nome, palpites, gabaritos):
+    analise = analisar_temporada(palpites, gabaritos)
+    tabela = analise['tabela']
+    if analise['sessoes'].empty:
+        return
+    linha = tabela.loc[tabela['Usuario'] == nome]
+    if not linha.empty:
+        r = linha.iloc[0]
+        distancia = 'Líder!' if r['Distância do líder'] == 0 else numero_br(r['Distância do líder'])
+        st.markdown(f'<div class="stat-row" aria-label="Seu campeonato"><div><small>Sua posição</small><strong>{int(r["Posição"])}º</strong></div>'
+                    f'<div><small>Seus pontos</small><strong>{numero_br(r["Pontos"])}</strong></div>'
+                    f'<div><small>Para o líder</small><strong>{distancia}</strong></div></div>', unsafe_allow_html=True)
+    topo = tabela.head(3).to_dict('records')
+    if nome not in [t['Usuario'] for t in topo] and not linha.empty:
+        topo.append(linha.iloc[0].to_dict())
+    linhas = ''.join(
+        f'<div class="ranking-row{" ranking-me" if t["Usuario"] == nome else ""}"><span class="row-pos">{int(t["Posição"]):02d}</span>{avatar_html(t["Usuario"], "mini")}'
+        f'<div class="row-name"><strong>{escape(t["Usuario"])}</strong><small>{escape(t["Equipe"])}</small></div>'
+        f'<div class="row-points">{numero_br(t["Pontos"])}<small>pontos</small></div></div>' for t in topo)
+    st.markdown('#### Topo do campeonato')
+    st.markdown('<div class="ranking-list">' + linhas + '</div>', unsafe_allow_html=True)
+    g = analise['gabaritos']
+    corridas = [gp for gp in lista_gps if not g.empty and ((g['GP'] == gp) & (g['Tipo'] == 'Corrida Principal')).any()]
+    if corridas:
+        gp = corridas[-1]
+        corrida = ultimo_registro(g, gp, 'Corrida Principal')
+        quali = ultimo_registro(g, gp, 'Classificação Principal (Pole)')
+        def valor(registro, campo):
+            v = registro.get(campo, '')
+            return '—' if v is None or (isinstance(v, float) and pd.isna(v)) or not str(v).strip() else str(v)
+        itens = [('Pole', valor(quali, 'Pole')), ('Vencedor', valor(corrida, 'P1')), ('Melhor volta', valor(corrida, 'VoltaRapida')),
+                 ('1º abandono', valor(corrida, 'PrimeiroAbandono')), ('Mais posições ganhas', valor(corrida, 'MaisUltrapassagens'))]
+        meus = analise['matriz'].loc[gp].get(nome, 0) if gp in analise['matriz'].index else 0
+        cartoes = ''.join(f'<div><small>{escape(rotulo)}</small><strong>{escape(texto)}</strong></div>' for rotulo, texto in itens)
+        st.markdown(f'#### Último resultado · GP {escape(gp)}')
+        st.markdown(f'<div class="result-grid">{cartoes}<div class="result-mine"><small>Seus pontos no GP</small><strong>{numero_br(meus)}</strong></div></div>', unsafe_allow_html=True)
+    if not palpites.empty and 'Usuario' in palpites.columns:
+        meus_palpites = palpites.loc[palpites['Usuario'] == nome]
+        if not meus_palpites.empty:
+            ultimo = meus_palpites.iloc[-1]
+            destaque = ultimo.get('Pole') if 'Pole' in str(ultimo.get('Tipo', '')) else ultimo.get('P1')
+            destaque = destaque if isinstance(destaque, str) and destaque.strip() else '—'
+            quando = ultimo.get('Data_Envio', '')
+            quando = f' · enviado em {quando}' if isinstance(quando, str) and quando.strip() else ''
+            rotulo = 'pole' if 'Pole' in str(ultimo.get('Tipo', '')) else 'vencedor'
+            st.caption(f'Seu último palpite: GP {ultimo.get("GP", "")} · {ultimo.get("Tipo", "")}{quando} · {rotulo}: {destaque}.')
+
+
+def tela_inicio(nome):
+    hero(f'Bora pra pista, {nome.split()[0]}!', 'Seus palpites abertos, sua posição no campeonato e o último resultado, num lugar só.', 'TEMPORADA 2026')
+    palpites, _ = ler_dados(ARQUIVO_DADOS)
+    gabaritos, _ = ler_dados(ARQUIVO_GABARITOS)
+    cartao_meus_palpites_abertos(nome, palpites, gabaritos)
+    resumo_do_participante(nome, palpites, gabaritos)
+    cartao_horarios_inicio(gabaritos)
+
+
+def tela_enviar(usuario):
     hero('O próximo pódio começa aqui.', 'Escolha sua etapa, monte o grid e coloque seu conhecimento de Fórmula 1 na disputa.')
     gabaritos,_ = ler_dados(ARQUIVO_GABARITOS)
-    cartao_horarios_inicio(gabaritos)
-    usuario = st.selectbox('Quem vai acelerar?', ['']+participantes, key='usuario_enviar')
-    if not usuario:
-        st.info('Selecione seu nome para preparar o próximo palpite.')
-        return
-    st.caption(EQUIPE_POR_USUARIO.get(usuario,'Sem Equipe'))
+    st.caption(f'{usuario} · {EQUIPE_POR_USUARIO.get(usuario,"Sem Equipe")}')
     gps = gps_disponiveis_palpite(gabaritos)
     if not gps:
         st.info('Nenhuma sessão com prazo aberto na agenda cadastrada. Acompanhe Meus Palpites e a classificação.')
@@ -1813,12 +2013,12 @@ def tela_enviar():
     total = len(campos_sessao(tipo))
     st.progress(preenchidos/total if total else 0, text=f'{preenchidos} de {total} escolhas preenchidas')
     secao('03 / CONFIRMAÇÃO','Pronto para entrar na pista?')
-    with st.form(f'confirmar_{contexto}'):
-        email = st.text_input('Confirme seu e-mail cadastrado', type='password')
-        enviar = st.form_submit_button('Gravar meu palpite  →', type='primary', use_container_width=True)
+    enviar = st.button('Gravar meu palpite  →', type='primary', use_container_width=True, key=f'gravar_{contexto}')
     if enviar:
+        # A identidade foi confirmada na entrada; o e-mail da entrada recebe o comprovante.
+        email = st.session_state.get('participante_email', '')
         if not _email_valido(usuario,email):
-            st.error('E-mail não confere com o cadastrado para este participante.')
+            st.error('Sua sessão expirou. Saia e entre de novo para gravar o palpite.')
             return
         dados = _dados_palpite(usuario,gp,tipo,valores)
         with st.spinner('Registrando seu palpite…'):
@@ -1832,17 +2032,8 @@ def tela_enviar():
                 st.caption('Modo de testes: comprovante encaminhado somente ao administrador.' if BLOQUEAR_EMAILS_PALPITEIROS else 'Comprovante encaminhado ao serviço de e-mail. Confira também a pasta de spam.')
 
 
-def tela_meus_palpites():
-    hero('Seu histórico na pista.', 'Consulte as escolhas que você registrou ao longo do campeonato.', 'ÁREA DO PARTICIPANTE')
-    with st.form('consulta'):
-        usuario = st.selectbox('Participante',['']+participantes)
-        email = st.text_input('E-mail cadastrado',type='password')
-        buscar = st.form_submit_button('Consultar meus palpites',type='primary')
-    if not buscar:
-        return
-    if not _email_valido(usuario,email):
-        st.error('Acesso negado: e-mail incorreto.')
-        return
+def tela_meus_palpites(usuario):
+    hero('Seu histórico na pista.', 'As escolhas que você registrou ao longo do campeonato.', 'ÁREA DO PARTICIPANTE')
     df,_ = ler_dados(ARQUIVO_DADOS)
     if df.empty:
         st.info('Banco de dados vazio.')
@@ -1919,12 +2110,14 @@ def quadro_destaques(analise,chances):
 def podio_palpiteiros(tabela):
     secao('NA FRENTE / CAMPEONATO COMPLETO','A disputa pelo topo')
     ativos = tabela.loc[tabela['Sessões enviadas']>0]
-    for coluna,registro in zip(st.columns(3),ativos.head(3).to_dict('records')):
-        with coluna:
-            gap = 'Na liderança' if registro['Distância do líder']==0 else f'{numero_br(registro["Distância do líder"])} pontos para o líder'
-            variacao = int(registro['Variação na última etapa'])
-            movimento = f'↑ {variacao}' if variacao>0 else (f'↓ {abs(variacao)}' if variacao<0 else '—')
-            st.markdown(f'<div class="podium podium-{int(registro["Posição"])}"><div class="podium-top"><div class="rank">{int(registro["Posição"]):02d} / CLASSIFICAÇÃO</div><span class="movement">{movimento}</span></div>{avatar_html(registro["Usuario"],"large")}<h3>{escape(registro["Usuario"])}</h3><div class="team-name">{escape(registro["Equipe"])}</div><div class="score">{numero_br(registro["Pontos"])} <small>pontos</small></div><div class="gap">{escape(gap)}</div></div>',unsafe_allow_html=True)
+    # Os três num só bloco em grade: no celular ficam lado a lado, em vez de uma tela inteira cada.
+    cartoes = []
+    for registro in ativos.head(3).to_dict('records'):
+        gap = 'Na liderança' if registro['Distância do líder']==0 else f'{numero_br(registro["Distância do líder"])} pontos para o líder'
+        variacao = int(registro['Variação na última etapa'])
+        movimento = f'↑ {variacao}' if variacao>0 else (f'↓ {abs(variacao)}' if variacao<0 else '—')
+        cartoes.append(f'<div class="podium podium-{int(registro["Posição"])}"><div class="podium-top"><div class="rank">{int(registro["Posição"]):02d} / CLASSIFICAÇÃO</div><span class="movement">{movimento}</span></div>{avatar_html(registro["Usuario"],"large")}<h3>{escape(registro["Usuario"])}</h3><div class="team-name">{escape(registro["Equipe"])}</div><div class="score">{numero_br(registro["Pontos"])} <small>pontos</small></div><div class="gap">{escape(gap)}</div></div>')
+    st.markdown('<div class="podium-row">'+''.join(cartoes)+'</div>',unsafe_allow_html=True)
     st.caption('Posições empatadas compartilham a colocação. A seta compara com o campeonato sem o último GP apurado; dentro do empate, a ordem visual é alfabética.')
 
 
@@ -1934,42 +2127,51 @@ def _grafico_barras(tabela,chave):
     st.bar_chart(tabela.set_index(chave)['Pontos'],**{k:v for k,v in opcoes.items() if k in parametros})
 
 
-def visao_tabelas(analise,filtro):
+def tabela_palpiteiros(analise,filtro):
     tabela = analise['tabela']
+    if filtro=='Geral (Campeonato Completo)':
+        mostrar = tabela.copy()
+    else:
+        mostrar = tabela.copy()
+        mostrar['Pontos'] = mostrar['Usuario'].map(analise['matriz'].loc[filtro])
+        mostrar['Posição'] = _posicoes(mostrar.set_index('Usuario')['Pontos']).reindex(mostrar['Usuario']).values
+        mostrar['Distância do líder'] = mostrar['Pontos'].max()-mostrar['Pontos']
+        mostrar = mostrar.sort_values(['Pontos','Usuario'],ascending=[False,True])
+    st.markdown('#### Grid dos palpiteiros')
+    maior = max(1,mostrar['Pontos'].max())
+    linhas = []
+    for r in mostrar.to_dict('records'):
+        largura = min(100,100*r['Pontos']/maior)
+        linhas.append(f'<div class="ranking-row"><span class="row-pos">{int(r["Posição"]):02d}</span>{avatar_html(r["Usuario"],"mini")}<div class="row-name"><strong>{escape(r["Usuario"])}</strong><small>{escape(r["Equipe"])}</small></div><div class="row-pace"><span style="width:{largura:.1f}%"></span></div><div class="row-points">{numero_br(r["Pontos"])}<small>pontos</small></div></div>')
+    st.markdown('<div class="ranking-list">'+''.join(linhas)+'</div>',unsafe_allow_html=True)
+    with st.expander('Ver os números em detalhe'):
+        campos = ['Posição','Usuario','Pontos','Distância do líder','Média / GP completo','Últimos 3 / GP','Melhor GP','Vitórias em GPs','Precisão (%)']
+        st.dataframe(mostrar[campos].round(1),use_container_width=True,hide_index=True)
+        if filtro!='Geral (Campeonato Completo)':
+            st.caption('Pontos, posição e distância são da etapa selecionada; as demais estatísticas resumem a temporada.')
+        st.caption('Médias e vitórias usam GPs completos; ausências contam como zero. Vitórias empatadas contam para todos os primeiros com pontuação positiva.')
+
+
+def tabela_equipes(analise,filtro):
+    tabela = analise['tabela']
+    if filtro=='Geral (Campeonato Completo)':
+        base = tabela
+    else:
+        base = tabela.copy()
+        base['Pontos'] = base['Usuario'].map(analise['matriz'].loc[filtro])
+    equipes_df = ranking(base,'Equipe')
+    equipes_df['Posição'] = equipes_df['Pontos'].rank(method='min',ascending=False).astype(int)
+    st.dataframe(equipes_df[['Posição','Equipe','Pontos']],use_container_width=True,hide_index=True)
+    _grafico_barras(equipes_df,'Equipe')
+    st.caption('As equipes somam os pontos dos seus integrantes, conforme o cadastro atual.')
+
+
+def visao_tabelas(analise,filtro):
     tab1,tab2 = st.tabs(['🏁 Palpiteiros','🏎️ Equipes'])
     with tab1:
-        if filtro=='Geral (Campeonato Completo)':
-            mostrar = tabela.copy()
-        else:
-            mostrar = tabela.copy()
-            mostrar['Pontos'] = mostrar['Usuario'].map(analise['matriz'].loc[filtro])
-            mostrar['Posição'] = _posicoes(mostrar.set_index('Usuario')['Pontos']).reindex(mostrar['Usuario']).values
-            mostrar['Distância do líder'] = mostrar['Pontos'].max()-mostrar['Pontos']
-            mostrar = mostrar.sort_values(['Pontos','Usuario'],ascending=[False,True])
-        st.markdown('#### Grid dos palpiteiros')
-        maior = max(1,mostrar['Pontos'].max())
-        linhas = []
-        for r in mostrar.to_dict('records'):
-            largura = min(100,100*r['Pontos']/maior)
-            linhas.append(f'<div class="ranking-row"><span class="row-pos">{int(r["Posição"]):02d}</span>{avatar_html(r["Usuario"],"mini")}<div class="row-name"><strong>{escape(r["Usuario"])}</strong><small>{escape(r["Equipe"])}</small></div><div class="row-pace"><span style="width:{largura:.1f}%"></span></div><div class="row-points">{numero_br(r["Pontos"])}<small>pontos</small></div></div>')
-        st.markdown('<div class="ranking-list">'+''.join(linhas)+'</div>',unsafe_allow_html=True)
-        with st.expander('Ver os números em detalhe'):
-            campos = ['Posição','Usuario','Pontos','Distância do líder','Média / GP completo','Últimos 3 / GP','Melhor GP','Vitórias em GPs','Precisão (%)']
-            st.dataframe(mostrar[campos].round(1),use_container_width=True,hide_index=True)
-            if filtro!='Geral (Campeonato Completo)':
-                st.caption('Pontos, posição e distância são da etapa selecionada; as demais estatísticas resumem a temporada.')
-            st.caption('Médias e vitórias usam GPs completos; ausências contam como zero. Vitórias empatadas contam para todos os primeiros com pontuação positiva.')
+        tabela_palpiteiros(analise,filtro)
     with tab2:
-        if filtro=='Geral (Campeonato Completo)':
-            base = tabela
-        else:
-            base = tabela.copy()
-            base['Pontos'] = base['Usuario'].map(analise['matriz'].loc[filtro])
-        equipes_df = ranking(base,'Equipe')
-        equipes_df['Posição'] = equipes_df['Pontos'].rank(method='min',ascending=False).astype(int)
-        st.dataframe(equipes_df[['Posição','Equipe','Pontos']],use_container_width=True,hide_index=True)
-        _grafico_barras(equipes_df,'Equipe')
-        st.caption('As equipes somam os pontos dos seus integrantes, conforme o cadastro atual.')
+        tabela_equipes(analise,filtro)
 
 
 def estatisticas_raio_x(analise,palpites,nome):
@@ -2316,43 +2518,48 @@ def visao_evolucao(analise):
 
 def tela_classificacoes():
     hero('O grid muda. A disputa também.', 'Seu lugar no campeonato, quem vem acelerando e os caminhos até a última bandeirada.', 'CENTRAL DOS PALPITEIROS')
+    # As visões ficam no topo, antes de filtros e números: o palpiteiro escolhe o que quer ver sem rolar a tela.
+    painel = st.radio('Central de classificação',['Geral','Equipes','Título','Mais'],horizontal=True,key='painel_classificacao',label_visibility='collapsed')
     palpites,_ = ler_dados(ARQUIVO_DADOS)
     gabaritos,_ = ler_dados(ARQUIVO_GABARITOS)
     analise = analisar_temporada(palpites,gabaritos)
     tabela = analise['tabela']
-    filtro = st.selectbox('Etapa',['Geral (Campeonato Completo)']+lista_gps,key='filtro_classificacao')
     if analise['sessoes'].empty:
         st.info('Ainda não há palpites com resultado homologado. O manual de pontuação está disponível na lateral.')
         return
+    if painel=='Título':
+        visao_titulo(analise,tabela_chances(analise))
+        return
+    if painel=='Mais':
+        extra = st.radio('Mais análises',['Raio-X do palpiteiro','Mapa de ultrapassagens','Evolução e calendário'],horizontal=True,key='painel_classificacao_mais',label_visibility='collapsed')
+        if extra=='Raio-X do palpiteiro':
+            raio_x_palpiteiro(analise,palpites)
+        elif extra=='Mapa de ultrapassagens':
+            visao_mapa_ultrapassagens(analise)
+        else:
+            visao_evolucao(analise)
+        return
+    filtro = st.selectbox('Etapa',['Geral (Campeonato Completo)']+lista_gps,key='filtro_classificacao')
     pontos = tabela['Pontos'] if filtro=='Geral (Campeonato Completo)' else analise['matriz'].loc[filtro] if filtro in analise['matriz'].index else pd.Series(dtype=float)
     if pontos.empty:
         st.info('Ainda não há pontuação apurada para esta etapa. Selecione outra etapa ou a classificação geral.')
         return
-    c1,c2,c3 = st.columns(3)
     if filtro=='Geral (Campeonato Completo)':
-        c1.metric('Palpiteiros com resultado',int((tabela['Sessões enviadas']>0).sum()))
-        c2.metric('GPs completos',len(analise['completos']))
+        numeros = [('Palpiteiros com resultado',int((tabela['Sessões enviadas']>0).sum())),('GPs completos',len(analise['completos'])),
+                   ('Pontos do líder',numero_br(pontos.max()))]
     else:
-        c1.metric('Palpiteiros com resultado no GP',analise['sessoes'].loc[analise['sessoes']['GP']==filtro,'Usuario'].nunique())
-        c2.metric('Sessões homologadas no GP',int((analise['gabaritos']['GP']==filtro).sum()))
-    c3.metric('Pontos do líder' if filtro=='Geral (Campeonato Completo)' else 'Melhor pontuação no GP',numero_br(pontos.max()))
+        numeros = [('Palpiteiros no GP',analise['sessoes'].loc[analise['sessoes']['GP']==filtro,'Usuario'].nunique()),
+                   ('Sessões homologadas',int((analise['gabaritos']['GP']==filtro).sum())),('Melhor no GP',numero_br(pontos.max()))]
+    st.markdown('<div class="stat-row">'+''.join(f'<div><small>{escape(str(r))}</small><strong>{escape(str(v))}</strong></div>' for r,v in numeros)+'</div>',unsafe_allow_html=True)
     if filtro!='Geral (Campeonato Completo)':
         st.caption(f'Grid filtrado por GP de {filtro}. Os destaques, o raio-X e as projeções usam o campeonato completo.')
     st.markdown(f'<div class="season-strip"><span>🏁 {len(analise["completos"])} GPs completos</span><span>⏳ {int((analise["calendario"]["Sessões pendentes"]>0).sum())} com sessões pendentes</span><span>⚡ {numero_br(analise["pontos_restantes"])} pontos ainda disponíveis por pessoa</span></div>',unsafe_allow_html=True)
-    st.markdown('### Explore a disputa')
-    painel = st.radio('Central de classificação',['Tabela e equipes','Mapa de ultrapassagens','Raio-X do palpiteiro','Corrida pelo título','Evolução e calendário'],horizontal=True,key='painel_classificacao')
-    if painel=='Tabela e equipes':
-        podio_palpiteiros(tabela)
-        quadro_destaques(analise,tabela_chances(analise))
-        visao_tabelas(analise,filtro)
-    elif painel=='Mapa de ultrapassagens':
-        visao_mapa_ultrapassagens(analise)
-    elif painel=='Raio-X do palpiteiro':
-        raio_x_palpiteiro(analise,palpites)
-    elif painel=='Corrida pelo título':
-        visao_titulo(analise,tabela_chances(analise))
-    else:
-        visao_evolucao(analise)
+    if painel=='Equipes':
+        tabela_equipes(analise,filtro)
+        return
+    podio_palpiteiros(tabela)
+    quadro_destaques(analise,tabela_chances(analise))
+    tabela_palpiteiros(analise,filtro)
 
 
 def assinatura_gabarito_gp(df,gp):
@@ -2769,6 +2976,14 @@ def admin_excluir():
                 st.rerun()
 
 
+GRUPOS_ADMIN = {
+    'Resultados': ['Homologar resultado', 'Gabaritos salvos'],
+    'Palpites': ['Auditoria e edição', 'Histórico', 'Excluir registro'],
+    'Avisos': ['E-mails de apuração', 'Lembretes de palpites', 'Lembretes WhatsApp'],
+    'Aparência': ['Gerenciar fotos'],
+}
+
+
 def tela_admin():
     hero('Direção de prova.', 'Gerencie os palpites, homologue os resultados e acompanhe os registros do campeonato.', 'ÁREA ADMINISTRATIVA')
     senha = st.text_input('Senha do diretor de prova',type='password',key='senha_admin')
@@ -2779,8 +2994,9 @@ def tela_admin():
         st.error('Senha de administrador incorreta.')
         return
     st.caption('Painel administrativo · acesso autorizado')
-    # Radio executa apenas a seção ativa, ao contrário de cinco abas executadas a cada interação.
-    painel = st.radio('Painel',['Auditoria e edição','Histórico','Homologar resultado','Gabaritos salvos','Excluir registro','E-mails de apuração','Lembretes de palpites','Lembretes WhatsApp','Gerenciar fotos'],horizontal=True)
+    # Dois níveis (área e painel) no lugar de nove opções numa fileira; o radio executa só a seção ativa.
+    area = st.radio('Área',list(GRUPOS_ADMIN),horizontal=True,key='admin_grupo',label_visibility='collapsed')
+    painel = st.radio('Painel',GRUPOS_ADMIN[area],horizontal=True,key=f'admin_painel_{area}',label_visibility='collapsed')
     {'Auditoria e edição':admin_auditoria,'Histórico':admin_historico,
      'Homologar resultado':admin_gabarito,'Gabaritos salvos':admin_gabaritos_salvos,
      'Excluir registro':admin_excluir,'E-mails de apuração':admin_emails_apuracao,'Lembretes de palpites':admin_lembretes,'Lembretes WhatsApp':admin_lembretes_whatsapp,'Gerenciar fotos':admin_fotos}[painel]()
@@ -3197,7 +3413,7 @@ def aplicar_link_sessao_f1():
             del st.query_params[chave]
     if destino:
         st.session_state['navegacao'] = 'Fórmula 1'
-        st.session_state['f1_painel'] = 'GP do fim de semana'
+        st.session_state['f1_painel'] = 'Central F1'
         st.session_state['f1_temporada'] = destino['ano']
         st.session_state['f1_destino_sessao'] = destino
 
@@ -3377,6 +3593,7 @@ def tela_gp_openf1(ano):
 
 def tela_formula1():
     hero('O mundial passa por aqui.', 'Pilotos, construtores e o último resultado publicado da Fórmula 1, em um só lugar.', 'CENTRAL FÓRMULA 1')
+    painel = st.radio('Explorar Fórmula 1',['Central F1','Pilotos','Construtores','Última corrida','Calendário'],horizontal=True,key='f1_painel',label_visibility='collapsed')
     ano_atual = agora_brasilia().year
     c1,c2 = st.columns(2)
     with c1:
@@ -3389,8 +3606,7 @@ def tela_formula1():
             ativar_relogio_f1(ano)
         except (OSError,RuntimeError):
             st.info('A atualização contínua não iniciou nesta sessão. Você pode usar o botão de atualização.')
-    painel = st.radio('Explorar Fórmula 1',['Pilotos','Construtores','Última corrida','GP do fim de semana','Calendário'],horizontal=True,key='f1_painel')
-    if painel == 'GP do fim de semana':
+    if painel == 'Central F1':
         tela_gp_openf1(ano)
         return
     if painel == 'Calendário':
@@ -3427,8 +3643,13 @@ def tela_formula1():
 def main():
     st.set_page_config(page_title='Bolão F1 2026 · Na disputa',page_icon='🏁',layout='wide',initial_sidebar_state='collapsed')
     aplicar_link_sessao_f1()
-    menu = cabecalho()
-    st.caption('🏁 Abra a lateral no canto superior esquerdo para consultar o manual de pontuação.')
+    nome = participante_logado()
+    menu = cabecalho(nome)
+    if nome is None:
+        tela_entrada()
+        st.markdown('<div class="footer">BOLÃO F1 2026 · A EMOÇÃO DA CORRIDA CONTINUA NO SEU PALPITE.</div>',unsafe_allow_html=True)
+        homologar_automaticamente()
+        return
     if not GITHUB_TOKEN and menu!='Fórmula 1':
         st.error('A variável GITHUB_TOKEN não foi encontrada nas configurações de ambiente.')
         return
@@ -3441,9 +3662,11 @@ def main():
             _ler_dados_cache.clear()
             st.rerun()
         manual_pontuacao()
+        st.button(f'Sair ({nome.split()[0]})', key='sair', on_click=sair_do_bolao, use_container_width=True)
     try:
-        {'Enviar Palpite':tela_enviar,'Meus Palpites':tela_meus_palpites,
-         'Classificações':tela_classificacoes,'Administrador':tela_admin,'Fórmula 1':tela_formula1}[menu]()
+        {'Início':lambda: tela_inicio(nome),'Palpitar':lambda: tela_enviar(nome),
+         'Classificação':tela_classificacoes,'Fórmula 1':tela_formula1,
+         'Meus palpites':lambda: tela_meus_palpites(nome),'Administrador':tela_admin}[menu]()
     except (urllib.error.URLError, OSError, ValueError, KeyError):
         logger.exception('Falha ao carregar tela')
         st.error('Não foi possível carregar os dados. Verifique a conexão, a configuração de acesso e as colunas dos CSVs e tente atualizar.')

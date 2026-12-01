@@ -321,9 +321,28 @@ class InterfaceTest(unittest.TestCase):
         self.relogio=patch.object(app,'agora_brasilia',side_effect=lambda agora=None:original(agora if agora is not None else hoje))
         self.relogio.start()
         self.at=AppTest.from_file(str(arquivo),default_timeout=10)
+        # Desde o layout 2027 o app exige entrada (nome + e-mail); os testes já começam dentro, como Rodolfo.
+        self.entrar_como('Rodolfo Brandão')
 
     def tearDown(self):
         self.relogio.stop();self.mock.stop();self.temp.cleanup()
+
+    def entrar_como(self,nome):
+        self.at.session_state['participante']=nome
+        self.at.session_state['participante_email']=app.emails_autorizados[nome]
+
+    def ir_para(self,menu):
+        self.at.radio(key='navegacao').set_value(menu);self.run_ok()
+
+    def abrir_mapa(self):
+        self.ir_para('Classificação')
+        self.at.radio(key='painel_classificacao').set_value('Mais');self.run_ok()
+        self.at.radio(key='painel_classificacao_mais').set_value('Mapa de ultrapassagens');self.run_ok()
+
+    def abrir_painel(self,painel):
+        area=next(a for a,paineis in app.GRUPOS_ADMIN.items() if painel in paineis)
+        self.at.radio(key='admin_grupo').set_value(area);self.run_ok()
+        self.at.radio(key=f'admin_painel_{area}').set_value(painel);self.run_ok()
 
     def run_ok(self):
         # AppTest 1.31 não aplica format_func ao serializar o valor de selectbox.
@@ -339,48 +358,102 @@ class InterfaceTest(unittest.TestCase):
 
     def test_telas_e_grid_isolado(self):
         self.run_ok()
-        self.at.selectbox(key='usuario_enviar').select('Rodolfo Brandão');self.run_ok()
+        self.ir_para('Palpitar')
         self.at.selectbox(key='envio_gp').select('Brasil');self.run_ok()
         self.at.selectbox(key='envio_tipo').select('Corrida Principal');self.run_ok()
         p1=next(x for x in self.at.selectbox if x.label=='1º colocado')
         self.assertEqual(p1.value,'Max Verstappen')
-        self.at.selectbox(key='usuario_enviar').select('George Fleury');self.run_ok()
+        # Outra pessoa que entra não vê o grid do Rodolfo.
+        self.entrar_como('George Fleury');self.run_ok()
         p1=next(x for x in self.at.selectbox if x.label=='1º colocado')
         self.assertEqual(p1.value,'')
-        for menu in ['Meus Palpites','Classificações','Administrador']:
-            self.at.radio(key='navegacao').set_value(menu);self.run_ok()
+        self.assertFalse(any(s.key=='usuario_enviar' for s in self.at.selectbox))   # não dá mais para escolher outro nome
+        for menu in ['Início','Meus palpites','Classificação','Administrador']:
+            self.ir_para(menu)
         self.at.text_input[0].set_value(app.SENHA_ADMIN_LEGADA);self.run_ok()
         for painel in ['Histórico','Homologar resultado','Gabaritos salvos','Excluir registro','Auditoria e edição']:
-            next(r for r in self.at.radio if r.label=='Painel').set_value(painel);self.run_ok()
+            self.abrir_painel(painel)
 
     def test_sprint_admin_e_gabarito(self):
         self.run_ok()
         self.at.radio(key='navegacao').set_value('Administrador');self.run_ok()
         self.at.text_input[0].set_value(app.SENHA_ADMIN_LEGADA);self.run_ok()
+        self.abrir_painel('Auditoria e edição')
         self.at.selectbox(key='adm_usuario').select('Rodolfo Brandão');self.run_ok()
         self.at.selectbox(key='adm_gp').select('China');self.run_ok()
         self.at.selectbox(key='adm_tipo').select('Corrida Sprint');self.run_ok()
         self.assertEqual(len([s for s in self.at.selectbox if s.label.endswith('colocado')]),8)
-        next(r for r in self.at.radio if r.label=='Painel').set_value('Homologar resultado');self.run_ok()
+        self.abrir_painel('Homologar resultado')
         self.at.selectbox(key='gabarito_gp').select('China');self.run_ok()
         self.at.selectbox(key='gabarito_tipo').select('Corrida Sprint');self.run_ok()
         self.assertEqual(len([s for s in self.at.selectbox if s.label.endswith('colocado')]),8)
 
 
-    def test_envio_valida_email_e_mantem_schema(self):
+    def test_entrada_valida_email_e_envio_mantem_schema(self):
+        # Sem entrada: só a tela de entrada aparece, sem menu nem palpite.
+        for chave in ('participante','participante_email'):
+            del self.at.session_state[chave]
         self.run_ok()
-        self.at.selectbox(key='usuario_enviar').select('Rodolfo Brandão');self.run_ok()
+        self.assertFalse(any(r.key=='navegacao' for r in self.at.radio))
+        self.assertFalse(any('Gravar meu palpite' in b.label for b in self.at.button))
+        self.at.selectbox(key='entrada_nome').select('Rodolfo Brandão')
+        self.at.text_input(key='entrada_email').set_value('incorreto@example.test')
+        next(b for b in self.at.button if b.label=='Entrar no bolão').click();self.run_ok()
+        self.assertTrue(any('não confere' in e.value for e in self.at.error))
+        self.assertFalse(any(r.key=='navegacao' for r in self.at.radio))
+        self.at.text_input(key='entrada_email').set_value(app.emails_autorizados['Rodolfo Brandão'])
+        next(b for b in self.at.button if b.label=='Entrar no bolão').click();self.run_ok()
+        self.assertEqual(self.at.radio(key='navegacao').value,'Início')
+        self.ir_para('Palpitar')
         with patch.object(app,'guardar_dados',return_value=True) as salvar, \
              patch.object(app,'enviar_recibo_email',return_value=True) as email:
-            self.at.text_input[0].set_value('incorreto@example.test')
-            next(b for b in self.at.button if 'Gravar meu palpite' in b.label).click();self.run_ok()
-            salvar.assert_not_called();email.assert_not_called()
-            self.at.text_input[0].set_value(app.emails_autorizados['Rodolfo Brandão'])
             next(b for b in self.at.button if 'Gravar meu palpite' in b.label).click();self.run_ok()
             salvar.assert_called_once();email.assert_called_once()
             dados=salvar.call_args.args[0]
             self.assertEqual(set(dados), {'Data_Envio','GP','Tipo','Usuario','Equipe',*app.CAMPOS_PALPITE})
             self.assertEqual(dados['Usuario'],'Rodolfo Brandão')
+            self.assertEqual(email.call_args.args[1],app.emails_autorizados['Rodolfo Brandão'])   # comprovante para o e-mail da entrada
+
+    def test_entrada_bloqueia_apos_tentativas_e_sair_volta_para_entrada(self):
+        for chave in ('participante','participante_email'):
+            del self.at.session_state[chave]
+        self.run_ok()
+        self.at.selectbox(key='entrada_nome').select('Rodolfo Brandão')
+        for _ in range(app.MAX_TENTATIVAS_ENTRADA):
+            self.at.text_input(key='entrada_email').set_value('errado@example.test')
+            next(b for b in self.at.button if b.label=='Entrar no bolão').click();self.run_ok()
+        self.run_ok()
+        self.assertTrue(any('Muitas tentativas' in w.value for w in self.at.warning))
+        self.assertFalse(any(b.label=='Entrar no bolão' for b in self.at.button))
+        del self.at.session_state['entrada_bloqueada_ate']   # passados os 2 minutos de espera
+        self.entrar_como('Rodolfo Brandão');self.run_ok()
+        self.at.button(key='sair').click();self.run_ok()
+        self.assertFalse(any(r.key=='navegacao' for r in self.at.radio))
+        self.assertTrue(any(b.label=='Entrar no bolão' for b in self.at.button))
+
+    def test_inicio_mostra_palpites_abertos_posicao_e_ultimo_resultado(self):
+        self.gabaritos=pd.DataFrame([{'GP':'México','Tipo':'Corrida Principal',**dict.fromkeys(app.CAMPOS_PALPITE,''),'P1':'Max Verstappen','VoltaRapida':'Lando Norris'},
+                                     {'GP':'México','Tipo':'Classificação Principal (Pole)','Pole':'Max Verstappen'}])
+        self.palpites=pd.DataFrame([app._dados_palpite('Rodolfo Brandão','México','Corrida Principal',{**dict.fromkeys(app.CAMPOS_PALPITE,''),'P1':'Max Verstappen'}),
+                                    app._dados_palpite('Rodolfo Brandão','Brasil','Classificação Principal (Pole)',{**dict.fromkeys(app.CAMPOS_PALPITE,''),'Pole':'Lando Norris'})])
+        self.run_ok()
+        html=' '.join(m.value for m in self.at.markdown)
+        self.assertIn('SEUS PALPITES ABERTOS',html)
+        self.assertIn('GP Brasil · Classificação Principal (Pole)',html); self.assertIn('Palpite enviado',html)
+        self.assertIn('GP Brasil · Corrida Principal',html); self.assertIn('Falta palpitar',html)
+        self.assertIn('Sua posição',html); self.assertIn('ranking-me',html)
+        self.assertIn('Último resultado · GP México',html); self.assertIn('Lando Norris',html)
+        # O botão leva direto à sessão que falta palpitar.
+        self.at.button(key='inicio_palpitar').click();self.run_ok()
+        self.assertEqual(self.at.radio(key='navegacao').value,'Palpitar')
+        self.assertEqual((self.at.selectbox(key='envio_gp').value,self.at.selectbox(key='envio_tipo').value),('Brasil','Corrida Principal'))
+
+    def test_meus_palpites_mostra_so_os_do_participante_sem_pedir_email(self):
+        self.palpites=pd.concat([self.palpites,pd.DataFrame([app._dados_palpite('George Fleury','Brasil','Corrida Principal',{**dict.fromkeys(app.CAMPOS_PALPITE,''),'P1':'Lando Norris'})])],ignore_index=True)
+        self.run_ok();self.ir_para('Meus palpites')
+        self.assertFalse(any(t.label=='E-mail cadastrado' for t in self.at.text_input))
+        df=self.at.dataframe[0].value
+        self.assertEqual(df['P1'].tolist(),['Max Verstappen'])
 
 
 
@@ -392,9 +465,8 @@ class InterfaceTest(unittest.TestCase):
             self.at.text_input[0].set_value(app.SENHA_ADMIN_LEGADA);self.run_ok()
             self.assertFalse(any('Comprovantes por e-mail' in e.label for e in self.at.get('expander')))
             self.assertFalse(any(b.label=='Enviar e-mail de teste' for b in self.at.button))
-            painel=next(r for r in self.at.radio if r.label=='Painel')
-            self.assertIn('Gerenciar fotos',painel.options)
-            painel.set_value('Gerenciar fotos');self.run_ok()
+            self.assertIn('Gerenciar fotos',app.GRUPOS_ADMIN['Aparência'])
+            self.abrir_painel('Gerenciar fotos')
             self.assertEqual(self.at.radio(key='fotos_categoria').value,'Palpiteiros')
             next(b for b in self.at.button if b.label=='Salvar foto').click();self.run_ok()
             self.assertTrue(any('Selecione a nova foto' in w.value for w in self.at.warning))
@@ -412,7 +484,7 @@ class InterfaceTest(unittest.TestCase):
         with patch.object(app,'carregar_fotos_personalizadas',return_value=fotos),patch.object(app,'salvar_foto_administrada',side_effect=salvar) as gravar,patch.object(app,'guardar_dados') as palpites:
             self.run_ok();self.at.radio(key='navegacao').set_value('Administrador');self.run_ok()
             self.at.text_input[0].set_value(app.SENHA_ADMIN_LEGADA);self.run_ok()
-            next(r for r in self.at.radio if r.label=='Painel').set_value('Gerenciar fotos');self.run_ok()
+            self.abrir_painel('Gerenciar fotos')
             self.at.selectbox(key='fotos_nome_Palpiteiros').select('Rodolfo Brandão');self.run_ok()
             self.at.button(key='restaurar_foto_Palpiteiros_Rodolfo Brandão').click();self.run_ok()
             gravar.assert_called_once();palpites.assert_not_called()
@@ -421,9 +493,8 @@ class InterfaceTest(unittest.TestCase):
 
     def test_falha_no_email_preserva_confirmacao_do_palpite_salvo(self):
         self.run_ok()
-        self.at.selectbox(key='usuario_enviar').select('Rodolfo Brandão');self.run_ok()
+        self.ir_para('Palpitar')
         with patch.object(app,'guardar_dados',return_value=True) as salvar,patch.object(app,'enviar_recibo_email',return_value=False) as enviar:
-            self.at.text_input[0].set_value(app.emails_autorizados['Rodolfo Brandão'])
             next(b for b in self.at.button if 'Gravar meu palpite' in b.label).click();self.run_ok()
             salvar.assert_called_once();enviar.assert_called_once()
             self.assertTrue(any('gravado com sucesso' in x.value for x in self.at.success))
@@ -433,7 +504,7 @@ class InterfaceTest(unittest.TestCase):
         self.run_ok()
         self.at.radio(key='navegacao').set_value('Administrador');self.run_ok()
         self.at.text_input[0].set_value(app.SENHA_ADMIN_LEGADA);self.run_ok()
-        next(r for r in self.at.radio if r.label=='Painel').set_value('Homologar resultado');self.run_ok()
+        self.abrir_painel('Homologar resultado')
         self.at.selectbox(key='gabarito_gp').select('Brasil');self.run_ok()
         self.at.selectbox(key='gabarito_tipo').select('Corrida Principal');self.run_ok()
 
@@ -466,7 +537,7 @@ class InterfaceTest(unittest.TestCase):
         with patch.object(app,'_enviar_email_brevo') as enviar,patch.object(app,'guardar_dados') as salvar:
             self.run_ok();self.at.radio(key='navegacao').set_value('Administrador');self.run_ok()
             self.at.text_input[0].set_value(app.SENHA_ADMIN_LEGADA);self.run_ok()
-            next(r for r in self.at.radio if r.label=='Painel').set_value('E-mails de apuração');self.run_ok()
+            self.abrir_painel('E-mails de apuração')
             self.assertTrue(any(m.label=='Total apurado no GP' and m.value=='150' for m in self.at.metric))
             enviar.assert_not_called();salvar.assert_not_called()
 
@@ -476,6 +547,7 @@ class InterfaceTest(unittest.TestCase):
             self.run_ok();self.at.radio(key='navegacao').set_value('Administrador');self.run_ok()
             self.assertFalse(any(c.key=='exibir_reset_gabarito' for c in self.at.checkbox))
             self.at.text_input[0].set_value(app.SENHA_ADMIN_LEGADA);self.run_ok()
+            self.abrir_painel('Auditoria e edição')
             self.at.checkbox(key='exibir_reset_gabarito').check();self.run_ok()
             self.at.selectbox(key='reset_gabarito_gp').select('Brasil');self.run_ok()
             self.assertTrue(self.at.button(key='executar_reset_Brasil').disabled)
@@ -489,25 +561,27 @@ class InterfaceTest(unittest.TestCase):
         self.palpites=pd.DataFrame()
         self.run_ok();self.at.radio(key='navegacao').set_value('Administrador');self.run_ok()
         self.at.text_input[0].set_value(app.SENHA_ADMIN_LEGADA);self.run_ok()
+        self.abrir_painel('Auditoria e edição')
         self.at.checkbox(key='exibir_reset_gabarito').check();self.run_ok()
         self.assertTrue(any(s.key=='reset_gabarito_gp' for s in self.at.selectbox))
 
     def test_pole_homologada_mantem_gp_e_abre_formulario_da_corrida(self):
         self.gabaritos=pd.DataFrame([{'GP':'Brasil','Tipo':'Classificação Principal (Pole)','Pole':'Lewis Hamilton'}])
         with patch.object(app,'agora_brasilia',return_value=app.fuso_br.localize(app.datetime(2026,11,4,12))):
-            self.run_ok();self.at.selectbox(key='usuario_enviar').select('Rodolfo Brandão');self.run_ok()
+            self.run_ok();self.ir_para('Palpitar')
             self.assertEqual(self.at.selectbox(key='envio_gp').value,'Brasil')
             self.assertEqual(self.at.selectbox(key='envio_tipo').value,'Corrida Principal')
             self.assertTrue(any('Gravar meu palpite' in b.label for b in self.at.button))
 
     def test_gp_homologado_sai_da_lista_e_proximo_aparece(self):
         with patch.object(app,'agora_brasilia',return_value=app.fuso_br.localize(app.datetime(2026,11,4,12))):
-            self.run_ok();self.at.selectbox(key='usuario_enviar').select('Rodolfo Brandão');self.run_ok()
+            self.run_ok();self.ir_para('Palpitar')
             self.assertEqual(self.at.selectbox(key='envio_gp').value,'Brasil')
             self.gabaritos=pd.DataFrame([{'GP':'Brasil','Tipo':'Corrida Principal','P1':'Max Verstappen'}])
             self.run_ok()
             self.assertNotIn('Brasil',self.at.selectbox(key='envio_gp').options)
             self.assertEqual(self.at.selectbox(key='envio_gp').value,'Las Vegas')
+            self.ir_para('Início')   # o cartão da próxima corrida agora fica na tela de Início
             cartao=next(m.value for m in self.at.markdown if '<section class="race-weekend"' in m.value)
             self.assertIn('GP de Las Vegas',cartao)
             self.assertNotIn('GP do Brasil',cartao)
@@ -517,7 +591,7 @@ class InterfaceTest(unittest.TestCase):
         with patch.object(app,'agora_brasilia',return_value=app.fuso_br.localize(app.datetime(2026,11,4,12))):
             self.gabaritos=pd.DataFrame([{'GP':'Brasil','Tipo':'Corrida Principal'}])
             self.run_ok()
-            self.assertEqual(self.at.selectbox(key='usuario_enviar').value,'')
+            self.assertEqual(self.at.radio(key='navegacao').value,'Início')
             self.assertTrue(any('race-weekend' in m.value and 'GP de Las Vegas' in m.value for m in self.at.markdown))
             self.gabaritos=pd.DataFrame()
             self.run_ok()
@@ -527,8 +601,7 @@ class InterfaceTest(unittest.TestCase):
         relogio=[app.fuso_br.localize(app.datetime(2026,11,7,14,58))]
         def agora(valor=None):return valor if valor is not None else relogio[0]
         with patch.object(app,'agora_brasilia',side_effect=agora),patch.object(app,'guardar_dados') as salvar,patch.object(app,'enviar_recibo_email') as email:
-            self.run_ok();self.at.selectbox(key='usuario_enviar').select('Rodolfo Brandão');self.run_ok()
-            self.at.text_input[0].set_value(app.emails_autorizados['Rodolfo Brandão'])
+            self.run_ok();self.ir_para('Palpitar')
             botao=next(b for b in self.at.button if 'Gravar meu palpite' in b.label)
             relogio[0]=app.fuso_br.localize(app.datetime(2026,11,7,14,59))
             botao.click();self.run_ok()
@@ -537,7 +610,7 @@ class InterfaceTest(unittest.TestCase):
 
     def test_sem_prazos_abertos_nao_mostra_formulario(self):
         with patch.object(app,'agora_brasilia',return_value=app.fuso_br.localize(app.datetime(2026,12,7,12))),patch.object(app,'guardar_dados') as salvar:
-            self.run_ok();self.at.selectbox(key='usuario_enviar').select('Rodolfo Brandão');self.run_ok()
+            self.run_ok();self.ir_para('Palpitar')
             self.assertTrue(any('Nenhuma sessão com prazo aberto' in m.value for m in self.at.info))
             self.assertFalse(any('Gravar meu palpite' in b.label for b in self.at.button));salvar.assert_not_called()
 
@@ -545,9 +618,13 @@ class InterfaceTest(unittest.TestCase):
         self.gabaritos = pd.DataFrame([{'GP':'Brasil','Tipo':'Corrida Principal',
             **dict.fromkeys(app.CAMPOS_PALPITE,''),'P1':'Max Verstappen'}])
         self.run_ok()
-        self.at.radio(key='navegacao').set_value('Classificações');self.run_ok()
-        self.assertEqual(self.at.metric[2].value,'150')
-        self.assertEqual(len(self.at.dataframe),2)
+        self.ir_para('Classificação')
+        numeros=next(m.value for m in self.at.markdown if m.value.startswith('<div class="stat-row"'))
+        self.assertIn('Pontos do líder</small><strong>150</strong>',numeros)
+        self.assertEqual(len(self.at.dataframe),1)          # Geral: detalhe dos palpiteiros
+        self.at.radio(key='painel_classificacao').set_value('Equipes');self.run_ok()
+        self.assertEqual(len(self.at.dataframe),1)          # Equipes: tabela das equipes
+        self.assertIn('Equipe',self.at.dataframe[0].value.columns)
 
 
 
@@ -555,11 +632,15 @@ class InterfaceTest(unittest.TestCase):
         self.gabaritos = pd.DataFrame([{'GP':'Brasil','Tipo':t,
             **dict.fromkeys(app.CAMPOS_PALPITE,''),'P1':'Max Verstappen','Pole':'Max Verstappen'} for t in app.SESSOES[:2]])
         self.run_ok()
-        self.at.radio(key='navegacao').set_value('Classificações');self.run_ok()
-        for painel in ['Raio-X do palpiteiro','Corrida pelo título','Evolução e calendário','Tabela e equipes']:
+        self.ir_para('Classificação')
+        self.assertEqual(self.at.radio(key='painel_classificacao').options,['Geral','Equipes','Título','Mais'])
+        self.at.radio(key='painel_classificacao').set_value('Mais');self.run_ok()
+        for extra in ['Raio-X do palpiteiro','Mapa de ultrapassagens','Evolução e calendário']:
+            self.at.radio(key='painel_classificacao_mais').set_value(extra);self.run_ok()
+        self.at.radio(key='painel_classificacao').set_value('Título');self.run_ok()
+        self.at.slider[0].set_value(75);self.run_ok()
+        for painel in ['Equipes','Geral']:
             self.at.radio(key='painel_classificacao').set_value(painel);self.run_ok()
-            if painel=='Corrida pelo título':
-                self.at.slider[0].set_value(75);self.run_ok()
         self.at.selectbox(key='filtro_classificacao').select('Brasil');self.run_ok()
         self.at.selectbox(key='filtro_classificacao').select('Abu Dhabi');self.run_ok()
         self.assertTrue(any('Ainda não há pontuação' in x.value for x in self.at.info))
@@ -569,14 +650,13 @@ class InterfaceTest(unittest.TestCase):
     @patch.object(app, 'agora_brasilia', return_value=app.fuso_br.localize(app.datetime(2026, 11, 4, 12)))
     def test_envio_do_ryo_mantem_nome_original_no_csv(self, _relogio):
         self.run_ok()
-        self.at.selectbox(key='usuario_enviar').select('Rodolfo Brandão');self.run_ok()
+        self.ir_para('Palpitar')
         campo=next(x for x in self.at.selectbox if x.label=='Pole position')
         self.assertIn('Ryo Hirakawa · Haas',campo.options)
         self.assertFalse(any('Esteban Ocon' in x for x in campo.options))
         campo.select_index(campo.options.index('Ryo Hirakawa · Haas'));self.run_ok()
         with patch.object(app,'guardar_dados',return_value=True) as salvar, \
              patch.object(app,'enviar_recibo_email',return_value=True):
-            self.at.text_input[0].set_value(app.emails_autorizados['Rodolfo Brandão'])
             next(b for b in self.at.button if 'Gravar meu palpite' in b.label).click();self.run_ok()
             self.assertEqual(salvar.call_args.args[0]['Pole'],'Ryo Hirakawa')
 
@@ -584,8 +664,7 @@ class InterfaceTest(unittest.TestCase):
     def test_mapa_interativo_com_pontos_individuais_e_restauracao(self):
         self.gabaritos=pd.DataFrame([{'GP':'Brasil','Tipo':t,**dict.fromkeys(app.CAMPOS_PALPITE,''),'Pole':'Max Verstappen','P1':'Max Verstappen'} for t in app.SESSOES[:2]])
         self.run_ok()
-        self.at.radio(key='navegacao').set_value('Classificações');self.run_ok()
-        self.at.radio(key='painel_classificacao').set_value('Mapa de ultrapassagens');self.run_ok()
+        self.abrir_mapa()
         self.at.selectbox(key='mapa_usuario').select('George Fleury');self.run_ok()
         next(s for s in self.at.slider if s.label=='Seus pontos nas sessões pendentes').set_value(400);self.run_ok()
         self.assertEqual(next(m for m in self.at.metric if m.label=='Posição neste cenário').value,'1º')
@@ -602,8 +681,7 @@ class InterfaceTest(unittest.TestCase):
         self.gabaritos=pd.DataFrame([{'GP':'Brasil','Tipo':t,**dict.fromkeys(app.CAMPOS_PALPITE,''),'Pole':'Max Verstappen','P1':'Max Verstappen'} for t in app.SESSOES[:2]])
         self.run_ok()
         with patch.object(app,'guardar_dados') as salvar,patch.object(app,'enviar_recibo_email') as email:
-            self.at.radio(key='navegacao').set_value('Classificações');self.run_ok()
-            self.at.radio(key='painel_classificacao').set_value('Mapa de ultrapassagens');self.run_ok()
+            self.abrir_mapa()
             self.at.selectbox(key='mapa_usuario').select('George Fleury');self.run_ok()
             self.at.radio(key='mapa_base').set_value('Pontuação igual');self.run_ok()
             for pontos in (100,250):
@@ -614,15 +692,13 @@ class InterfaceTest(unittest.TestCase):
 
 
 
-    def test_horarios_visiveis_na_entrada_sem_escolher_participante(self):
+    def test_horarios_visiveis_na_tela_de_inicio(self):
         from datetime import datetime
         cartao=app.html_cartao_horarios(datetime(2026,11,3,14))
-        with patch.object(app,'html_cartao_horarios',return_value=cartao), \
-             patch.object(app,'ler_dados',return_value=(self.gabaritos.copy(),'sha')) as ler:
+        with patch.object(app,'html_cartao_horarios',return_value=cartao):
             self.run_ok()
-            self.assertEqual(self.at.selectbox(key='usuario_enviar').value,'')
+            self.assertEqual(self.at.radio(key='navegacao').value,'Início')
             self.assertTrue(any('GP do Brasil' in m.value and 'HORÁRIOS DAS SESSÕES' in m.value for m in self.at.markdown))
-            ler.assert_called_once_with(app.ARQUIVO_GABARITOS)
 
 
     def test_aba_formula1_publica_com_tres_paineis_e_fotos(self):
@@ -631,10 +707,12 @@ class InterfaceTest(unittest.TestCase):
         pacote={tipo:{'dados':referencia[tipo],'consultado_em':referencia['conferido_em'],'backup':False,'erro':None} for tipo in ('pilotos','equipes','resultado')}
         pacote['fotos']=referencia['fotos']
         self.run_ok()
-        self.assertEqual(self.at.radio(key='navegacao').options[-2:],['Administrador','Fórmula 1'])
+        self.assertEqual(self.at.radio(key='navegacao').options,app.MENU_PRINCIPAL)
         with patch.object(app,'carregar_central_f1',return_value=pacote), \
              patch.object(app,'guardar_dados') as salvar,patch.object(app,'enviar_recibo_email') as email:
             self.at.radio(key='navegacao').set_value('Fórmula 1');self.run_ok()
+            self.assertEqual(self.at.radio(key='f1_painel').value,'Central F1')   # a central abre primeiro
+            self.at.radio(key='f1_painel').set_value('Pilotos');self.run_ok()
             self.assertTrue(self.at.checkbox(key='f1_automatico').value)
             self.assertTrue(any('f1-table' in m.value and 'Kimi Antonelli' in m.value and 'media.formula1.com' in m.value for m in self.at.markdown))
             self.at.text_input(key='f1_busca').set_value('Bortoleto');self.run_ok()
@@ -665,7 +743,7 @@ class InterfaceTest(unittest.TestCase):
              patch.object(app, 'consultar_sessoes_openf1', side_effect=lambda rota, *_: fixtures[rota]) as consultar:
             self.run_ok()
             self.at.radio(key='navegacao').set_value('Fórmula 1');self.run_ok()
-            self.at.radio(key='f1_painel').set_value('GP do fim de semana');self.run_ok()
+            self.at.radio(key='f1_painel').set_value('Central F1');self.run_ok()
             self.assertIn('GP de São Paulo', self.at.selectbox(key='f1_gp_2026').options[0])
             tabela = self.at.dataframe[0].value
             self.assertEqual(tabela.iloc[0]['Piloto'], 'Lando Norris')
@@ -692,7 +770,7 @@ class InterfaceTest(unittest.TestCase):
              patch.object(app, 'consultar_sessoes_openf1', side_effect=lambda rota, *_: fixtures[rota]):
             self.run_ok()
             self.at.radio(key='navegacao').set_value('Fórmula 1');self.run_ok()
-            self.at.radio(key='f1_painel').set_value('GP do fim de semana');self.run_ok()
+            self.at.radio(key='f1_painel').set_value('Central F1');self.run_ok()
             principal, desempenho = self.at.dataframe[0].value, self.at.dataframe[1].value
             self.assertEqual(principal.iloc[0]['Pneus usados (voltas)'], '🟡 Médio 6 · ⚪ Duro 6')
             self.assertEqual(desempenho['Pneu'].tolist(), ['🟡 Médio', '⚪ Duro'])
@@ -713,7 +791,7 @@ class InterfaceTest(unittest.TestCase):
              patch.object(app, 'consultar_sessoes_openf1', side_effect=lambda rota, *_: fixtures[rota]):
             self.run_ok()
             self.at.radio(key='navegacao').set_value('Fórmula 1');self.run_ok()
-            self.at.radio(key='f1_painel').set_value('GP do fim de semana');self.run_ok()
+            self.at.radio(key='f1_painel').set_value('Central F1');self.run_ok()
             self.assertEqual(self.at.dataframe[0].value.iloc[0]['Pneus usados (voltas)'], '🔴 Macio 12')
             self.assertTrue(any('Tempos de volta indisponíveis' in c.value for c in self.at.caption))
 
@@ -725,6 +803,7 @@ class InterfaceTest(unittest.TestCase):
         with patch.object(app,'GITHUB_TOKEN',None),patch.object(app,'carregar_central_f1',return_value=pacote):
             self.run_ok()
             self.at.radio(key='navegacao').set_value('Fórmula 1');self.run_ok()
+            self.at.radio(key='f1_painel').set_value('Pilotos');self.run_ok()
             self.assertFalse(any('GITHUB_TOKEN' in e.value for e in self.at.error))
             self.assertTrue(any('cópia de referência' in e.value for e in self.at.warning))
 
