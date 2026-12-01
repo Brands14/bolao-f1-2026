@@ -1,1 +1,8 @@
-
+# Tema do Bolão F1: base escura do próprio Streamlit, nas cores do app.
+# Deixa tabelas, avisos, listas e caixas de seleção escuros sem depender de CSS por cima.
+[theme]
+base = "dark"
+primaryColor = "#d42f27"
+backgroundColor = "#0b1220"
+secondaryBackgroundColor = "#141f33"
+textColor = "#eef2f8"
