@@ -11,7 +11,7 @@ from f1_dados import (LimiteOpenF1, _info_piloto_f1, _inteiro_f1, _num_f1, _troc
                       resumo_clima_f1, resumo_voltas_f1, tabela_campeonato_equipes_f1, tabela_campeonato_pilotos_f1,
                       tabela_controle_prova_f1, tabela_grid_f1, tabela_pit_stops_f1, tabela_radio_f1,
                       tabela_ultrapassagens_f1, tabela_voltas_piloto_f1, tempo_sessao_f1, voltas_por_pneu_f1)
-from f1_fontes import (diferenca_lider_por_volta_openf1, openf1_sessao, posicoes_por_volta_openf1,
+from f1_fontes import (diferenca_lider_por_volta_openf1, grid_de_largada_openf1, openf1_sessao, posicoes_por_volta_openf1,
                       telemetria_volta_openf1)
 
 
@@ -272,12 +272,13 @@ def _secao_telemetria_f1(sk, nome, mapa, pilotos):
         st.scatter_chart(pd.concat([t.assign(Volta=r) for r, t in trajetorias.items() if len(t)]), x='x', y='y', color='Volta')
 
 
-def _secao_grid_f1(sk, nome, mapa, pilotos):
+def _secao_grid_f1(sk, nome, mapa, pilotos, meeting_key=None):
     if nome not in ('Race', 'Sprint'):
         st.info('O grid de largada existe para corrida e sprint.')
         return
-    dados = _sessao_com_dados_f1(sk, 'starting_grid')
+    dados = grid_de_largada_openf1(meeting_key, nome)
     if not dados:
+        st.info('A fonte ainda não publicou o grid de largada desta sessão. Tente de novo mais tarde.')
         return
     st.dataframe(tabela_grid_f1(dados, openf1_sessao('session_result', sk), mapa), hide_index=True, use_container_width=True)
     st.caption('▲ ganhou posições em relação à largada · ▼ perdeu. Volta da classificação conforme a fonte.')
@@ -331,7 +332,10 @@ def tela_secao_f1(secao, sessao):
         except (OSError, ValueError):
             pilotos = []
         st.caption(AVISO_FONTE_F1)
-        _SECOES_F1[secao](sk, nome, mapa_pilotos_f1(pilotos), pilotos)
+        if secao == 'Grid de largada':   # o grid mora na classificação do mesmo evento
+            _secao_grid_f1(sk, nome, mapa_pilotos_f1(pilotos), pilotos, sessao.get('meeting_key'))
+        else:
+            _SECOES_F1[secao](sk, nome, mapa_pilotos_f1(pilotos), pilotos)
     except LimiteOpenF1 as erro:
         st.warning(str(erro))
     except (OSError, ValueError, KeyError, TypeError):

@@ -39,7 +39,20 @@ def telemetria_volta_openf1(session_key, numero, volta):
     return preparar_telemetria_f1(_buscar_openf1('car_data', filtros), _buscar_openf1('location', filtros), janela[0])
 
 
+@st.cache_data(ttl=900, max_entries=48, show_spinner=False)
+def grid_de_largada_openf1(meeting_key, nome_corrida):
+    """Grid de largada de uma corrida ou sprint. O OpenF1 guarda o grid na sessão de classificação do mesmo evento."""
+    classificacao = {'Race': 'Qualifying', 'Sprint': 'Sprint Qualifying'}.get(nome_corrida)
+    if classificacao is None or meeting_key is None:
+        return []
+    sessoes = [s for s in _buscar_openf1('sessions', [('meeting_key', '=', int(meeting_key))]) if s.get('session_name') == classificacao]
+    if len(sessoes) != 1:
+        return []
+    return _buscar_openf1('starting_grid', [('session_key', '=', int(sessoes[0]['session_key']))])
+
+
 def limpar_cache_f1():
     """Esquece as consultas guardadas (usado pelo botão "Consultar atualização da F1")."""
-    for funcao in (openf1_sessao, posicoes_por_volta_openf1, diferenca_lider_por_volta_openf1, telemetria_volta_openf1):
+    for funcao in (openf1_sessao, posicoes_por_volta_openf1, diferenca_lider_por_volta_openf1, telemetria_volta_openf1,
+                   grid_de_largada_openf1):
         funcao.clear()

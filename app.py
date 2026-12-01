@@ -24,6 +24,8 @@ from f1_fontes import limpar_cache_f1
 from f1_telas import SECOES_SESSAO_F1, cabecalho_gp_f1, tela_secao_f1
 from lembretes_telas import admin_lembretes, admin_lembretes_whatsapp
 
+import gabarito_openf1
+
 import lembretes
 
 logger = logging.getLogger(__name__)
@@ -2599,17 +2601,139 @@ def admin_emails_apuracao():
         mostrar_resumo_apuracao(disparar_apuracao_com_progresso(gp,repetir))
 
 
+# ── Homologação automática pelo OpenF1 (as regras estão em gabarito_openf1.py) ──
+ORIGEM_AUTOMATICA = 'OpenF1 (automático)'
+INTERVALO_HOMOLOGACAO_AUTOMATICA = 600   # segundos entre verificações, por processo do servidor
+JANELA_HOMOLOGACAO_AUTOMATICA = timedelta(days=10)   # só olha GPs que terminaram há até 10 dias
+
+
+class _GabaritoJaHomologado(Exception):
+    pass
+
+
+@st.cache_resource
+def _estado_homologacao_automatica():
+    from threading import Lock
+    return {'lock': Lock(), 'ultima': None, 'relatorio': []}
+
+
+def salvar_gabarito_automatico(gp, tipo, valores):
+    """Grava o gabarito vindo do OpenF1 só se ninguém tiver homologado a sessão.
+
+    A conferência é feita na versão mais nova do arquivo, no momento da gravação: um gabarito
+    lançado à mão nunca é substituído. Devolve True se gravou."""
+    linha = {'GP': gp, 'Tipo': tipo, **dict.fromkeys(campos_sessao(tipo), ''), **valores, 'Origem': ORIGEM_AUTOMATICA}
+    def adicionar(df):
+        if not df.empty and {'GP', 'Tipo'}.issubset(df.columns) and _mascara_registro(df, linha).any():
+            raise _GabaritoJaHomologado()
+        return pd.concat([df, pd.DataFrame([linha])], ignore_index=True), None
+    try:
+        sucesso, _ = _atualizar_csv(ARQUIVO_GABARITOS, adicionar, f'Gabarito automático (OpenF1): {gp} ({tipo})')
+        return bool(sucesso)
+    except _GabaritoJaHomologado:
+        return False
+
+
+def sessoes_sem_gabarito(gabaritos, gps):
+    feitos = set()
+    if not gabaritos.empty and {'GP', 'Tipo'}.issubset(gabaritos.columns):
+        feitos = set(zip(gabaritos['GP'], gabaritos['Tipo']))
+    return [(gp, tipo) for gp in gps for tipo in sessoes_disponiveis(gp) if (gp, tipo) not in feitos]
+
+
+def homologar_automaticamente(agora=None, forcar=False):
+    """Lança os gabaritos das sessões encerradas que ainda não foram homologadas.
+
+    Roda ao fim do carregamento da página, no máximo a cada 10 minutos por processo, e nunca
+    interrompe a página: qualquer falha (OpenF1 fora do ar, limite de consultas, GitHub) só adia
+    para a próxima verificação. Devolve a lista do que foi feito nesta rodada."""
+    estado = _estado_homologacao_automatica()
+    agora = agora_brasilia(agora)
+    if not GITHUB_TOKEN:
+        return []
+    if not forcar and estado['ultima'] is not None and (agora - estado['ultima']).total_seconds() < INTERVALO_HOMOLOGACAO_AUTOMATICA:
+        return []
+    if not estado['lock'].acquire(blocking=False):
+        return []
+    rodada = []
+    try:
+        estado['ultima'] = agora
+        gabaritos, _ = _ler_dados_remotos(ARQUIVO_GABARITOS)
+        reunioes = gabarito_openf1.f1_dados._buscar_openf1('meetings', [('year', '=', agora.year)])
+        recentes = gabarito_openf1.gps_recentes(reunioes, agora, JANELA_HOMOLOGACAO_AUTOMATICA)
+        sessoes_por_evento = {}
+        for gp, tipo in sessoes_sem_gabarito(gabaritos, [g for g in lista_gps if g in recentes]):
+            try:
+                resultado = gabarito_openf1.buscar_gabarito(gp, tipo, agora.year, pilotos, agora, reunioes, sessoes_por_evento)
+            except gabarito_openf1.ResultadoIndisponivel as motivo:
+                rodada.append({'GP': gp, 'Tipo': tipo, 'Situação': 'Aguardando', 'Detalhe': str(motivo)})
+                continue
+            gravou = salvar_gabarito_automatico(gp, tipo, resultado['valores'])
+            rodada.append({'GP': gp, 'Tipo': tipo, 'Situação': 'Homologado' if gravou else 'Já homologado',
+                           'Detalhe': ' '.join(resultado['pendencias'] + resultado['avisos']) if gravou else ''})
+            if gravou:
+                logger.info('Gabarito automático gravado: %s (%s)', gp, tipo)
+    except Exception:   # a verificação é um extra: falhas nunca chegam ao usuário da página
+        logger.exception('Homologação automática adiada')
+        rodada.append({'GP': '—', 'Tipo': '—', 'Situação': 'Adiada', 'Detalhe': 'OpenF1 ou GitHub indisponível; nova tentativa na próxima verificação.'})
+    finally:
+        estado['relatorio'] = [dict(r, Verificado=f'{agora:%d/%m %H:%M}') for r in rodada] or estado['relatorio']
+        estado['lock'].release()
+    return rodada
+
+
+def painel_homologacao_automatica(gp, tipo, existente):
+    """Mostra a origem do gabarito e permite buscar o resultado do OpenF1 para preencher o formulário."""
+    estado = _estado_homologacao_automatica()
+    if str(existente.get('Origem', '')) == ORIGEM_AUTOMATICA:
+        vazios = [ROTULOS[c] for c in campos_sessao(tipo) if not str(existente.get(c, '') if pd.notna(existente.get(c, '')) else '').strip()]
+        st.info('Este gabarito foi lançado automaticamente pelo OpenF1.'
+                + (f" Falta preencher: {', '.join(vazios)}. Complete abaixo e salve." if vazios else ' Confira e, se precisar, corrija abaixo.'))
+    with st.expander('Homologação automática pelo OpenF1'):
+        st.caption('O app lança sozinho o gabarito das sessões encerradas há mais de 2 horas que ainda não foram homologadas. '
+                   'Um gabarito lançado à mão nunca é substituído. Mais ultrapassagens e casos duvidosos de 1º abandono ficam em branco para você.')
+        if estado['relatorio']:
+            st.dataframe(pd.DataFrame(estado['relatorio']), use_container_width=True, hide_index=True)
+        chave = f'openf1_gabarito_{gp}_{tipo}'
+        if st.button('Buscar o resultado desta sessão no OpenF1 e preencher o formulário', key=f'buscar_{chave}'):
+            try:
+                with st.spinner('Consultando o OpenF1…'):
+                    st.session_state[chave] = gabarito_openf1.buscar_gabarito(gp, tipo, agora_brasilia().year, pilotos, agora_brasilia(),
+                                                                             exigir_espera=False)
+            except gabarito_openf1.ResultadoIndisponivel as motivo:
+                st.warning(str(motivo))
+            except (OSError, ValueError, KeyError, TypeError):
+                st.warning('O OpenF1 não respondeu agora. Tente de novo em instantes ou preencha manualmente.')
+        resultado = st.session_state.get(chave)
+        if resultado:
+            st.success('Formulário preenchido com o resultado do OpenF1. Confira, complete os campos em branco e salve.')
+            if resultado.get('fim') and not gabarito_openf1.sessao_concluida({'date_end': resultado['fim']}, agora_brasilia()):
+                st.warning('A sessão terminou há menos de 2 horas: punições podem mudar o resultado.')
+            for texto in resultado['pendencias']:
+                st.warning(texto)
+            for texto in resultado['avisos']:
+                st.caption(texto)
+    return st.session_state.get(f'openf1_gabarito_{gp}_{tipo}')
+
+
 def admin_gabarito():
     st.subheader('Homologar resultado oficial')
     gp,tipo = seletor_etapa('gabarito',lista_gps)
     df,_ = ler_dados(ARQUIVO_GABARITOS)
+    existente = ultimo_registro(df,gp,tipo)
+    preenchido = painel_homologacao_automatica(gp,tipo,existente)
     contexto = f'gabarito_{gp}_{tipo}'
+    if preenchido:
+        # Contexto novo: os campos do formulário passam a mostrar os valores do OpenF1 (os em branco mantêm o atual).
+        contexto += '_openf1'
+        existente = {**existente, **{c: v for c, v in preenchido['valores'].items() if v}}
     with st.form(contexto):
-        valores = formulario_pilotos(tipo,ultimo_registro(df,gp,tipo),contexto)
+        valores = formulario_pilotos(tipo,existente,contexto)
         avisar = st.checkbox('Enviar apuração do GP por e-mail após salvar, se a corrida principal já estiver homologada',value=bool(BREVO_API_KEY),disabled=not bool(BREVO_API_KEY),key=f'apurar_email_{gp}_{tipo}')
         st.caption('Quem palpitou no GP recebe a comparação, os acertos e o total. Gabaritos ou campos faltantes serão indicados como apuração parcial. A mesma revisão não é repetida automaticamente.')
         salvar = st.form_submit_button('Salvar / atualizar gabarito oficial',type='primary')
     if salvar and guardar_dados({'GP':gp,'Tipo':tipo,**valores},ARQUIVO_GABARITOS):
+        st.session_state.pop(f'openf1_gabarito_{gp}_{tipo}', None)
         st.success('Gabarito oficial homologado!')
         if avisar:
             mostrar_resumo_apuracao(disparar_apuracao_com_progresso(gp))
@@ -3324,6 +3448,8 @@ def main():
         logger.exception('Falha ao carregar tela')
         st.error('Não foi possível carregar os dados. Verifique a conexão, a configuração de acesso e as colunas dos CSVs e tente atualizar.')
     st.markdown('<div class="footer">BOLÃO F1 2026 · A EMOÇÃO DA CORRIDA CONTINUA NO SEU PALPITE.</div>',unsafe_allow_html=True)
+    # Depois da página desenhada: lança os gabaritos encerrados sem atrasar quem está usando o app.
+    homologar_automaticamente()
 
 
 lembretes.vincular(globals())   # liga o módulo de lembretes às funções e configurações deste arquivo

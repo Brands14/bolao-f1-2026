@@ -28,6 +28,7 @@ import f1_fontes
 import f1_telas
 import lembretes
 import lembretes_telas
+import gabarito_openf1
 
 
 def setUpModule():
@@ -1419,6 +1420,28 @@ class CentralOpenF1TelasTest(_DadosFalsosF1, unittest.TestCase):
         for nome, falsa in falsas.items():
             falsa.clear.assert_called_once_with()
 
+    def test_grid_de_largada_vem_da_classificacao_do_mesmo_evento(self):
+        # Caso real: no OpenF1 o grid fica na sessão de classificação, não na da corrida.
+        sessoes = [{'session_key': 501, 'session_name': 'Qualifying'}, {'session_key': 502, 'session_name': 'Race'},
+                   {'session_key': 503, 'session_name': 'Sprint Qualifying'}, {'session_key': 504, 'session_name': 'Sprint'}]
+        consultas = []
+        def buscar(endpoint, filtros, **k):
+            consultas.append((endpoint, filtros[0][2]))
+            return sessoes if endpoint == 'sessions' else [{'driver_number': 1, 'position': 2}]
+        with patch.object(f1_fontes, '_buscar_openf1', side_effect=buscar):
+            self.assertEqual(f1_fontes.grid_de_largada_openf1(77001, 'Race'), [{'driver_number': 1, 'position': 2}])
+            f1_fontes.grid_de_largada_openf1(77002, 'Sprint')
+            self.assertEqual(f1_fontes.grid_de_largada_openf1(77003, 'Qualifying'), [])
+            self.assertEqual(f1_fontes.grid_de_largada_openf1(None, 'Race'), [])
+        self.assertIn(('starting_grid', 501), consultas); self.assertIn(('starting_grid', 503), consultas)
+        self.assertNotIn(('starting_grid', 502), consultas)
+        st = self.st_falso()
+        with patch.object(f1_telas, 'st', st), patch.object(f1_telas, 'openf1_sessao', side_effect=self.fontes_falsas()), \
+             patch.object(f1_telas, 'grid_de_largada_openf1', return_value=[{'driver_number': 1, 'position': 2, 'lap_duration': 88.5}]) as grid:
+            f1_telas.tela_secao_f1('Grid de largada', {'session_key': 502, 'session_name': 'Race', 'meeting_key': 9})
+        grid.assert_called_once_with(9, 'Race')
+        st.dataframe.assert_called_once(); st.warning.assert_not_called()
+
     def test_calendario_na_tela(self):
         st = self.st_falso()
         gps = [{'meeting_name': 'São Paulo Grand Prix', 'date_start': '2026-11-06T14:30:00+00:00', 'date_end': '2026-11-08T20:00:00+00:00'}]
@@ -1679,6 +1702,218 @@ class LigacaoDosLembretesNoAppTest(unittest.TestCase):
         env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p))
         r = subprocess.run([sys.executable, '-c', codigo], capture_output=True, text=True, cwd=str(ROOT), env=env, timeout=120)
         self.assertIn('LIGADO', r.stdout, r.stderr[-800:])
+
+
+class GabaritoOpenF1Test(unittest.TestCase):
+    """Regras de conversão do resultado do OpenF1 em gabarito (gabarito_openf1.py, sem Streamlit)."""
+    PILOTOS = ['', 'Max Verstappen', 'Lando Norris', 'Oscar Piastri', 'Nico Hülkenberg', 'Sergio Pérez', 'Rafael Câmara',
+               'George Russell', 'Kimi Antonelli', 'Lewis Hamilton', 'Charles Leclerc', 'Lance Stroll', 'Nenhum / Outro']
+    SIGLAS = {1: ('Lando', 'Norris', 'NOR'), 3: ('Max', 'Verstappen', 'VER'), 81: ('Oscar', 'Piastri', 'PIA'),
+              27: ('Nico', 'Hulkenberg', 'HUL'), 11: ('Sergio', 'Perez', 'PER'), 30: ('Rafael', 'Camara', 'CAM'),
+              63: ('George', 'Russell', 'RUS'), 12: ('Andrea Kimi', 'Antonelli', 'ANT'), 44: ('Lewis', 'Hamilton', 'HAM'),
+              16: ('Charles', 'Leclerc', 'LEC'), 18: ('Lance', 'Stroll', 'STR'), 99: ('Jack', 'Reserva', 'RES')}
+
+    def setUp(self):
+        self.pilotos = {n: {'driver_number': n, 'first_name': a, 'last_name': b, 'name_acronym': c} for n, (a, b, c) in self.SIGLAS.items()}
+        ordem = [1, 3, 81, 27, 11, 30, 63, 12, 44, 16]
+        self.resultado = [{'driver_number': n, 'position': i, 'number_of_laps': 57} for i, n in enumerate(ordem, 1)]
+        self.resultado += [{'driver_number': 18, 'position': None, 'number_of_laps': 20, 'dnf': True},
+                           {'driver_number': 99, 'position': None, 'number_of_laps': 40, 'dnf': True}]
+        self.voltas = [{'driver_number': 1, 'lap_duration': 90.5}, {'driver_number': 12, 'lap_duration': 89.9},
+                       {'driver_number': 3, 'lap_duration': None}]
+        # Largada: Hamilton (P9 na chegada) largou em 18º: +9, o maior ganho. Stroll largou em 20º mas abandonou.
+        largada = {1: 2, 3: 1, 81: 3, 27: 5, 11: 6, 30: 9, 63: 8, 12: 10, 44: 18, 16: 7, 18: 20, 99: 4}
+        self.grid = [{'driver_number': n, 'position': p} for n, p in largada.items()]
+
+    def corrida(self, resultado=None, voltas=None, grid=None):
+        return gabarito_openf1.gabarito_da_sessao('Corrida Principal', self.resultado if resultado is None else resultado,
+                                                  self.pilotos, self.voltas if voltas is None else voltas, self.PILOTOS,
+                                                  self.grid if grid is None else grid)
+
+    def test_corrida_completa_com_nomes_do_bolao_e_acentos(self):
+        valores, pendencias, avisos = self.corrida()
+        self.assertEqual([valores[f'P{i}'] for i in range(1, 11)],
+                         ['Lando Norris', 'Max Verstappen', 'Oscar Piastri', 'Nico Hülkenberg', 'Sergio Pérez', 'Rafael Câmara',
+                          'George Russell', 'Kimi Antonelli', 'Lewis Hamilton', 'Charles Leclerc'])
+        self.assertEqual(valores['VoltaRapida'], 'Kimi Antonelli')
+        self.assertEqual(valores['PrimeiroAbandono'], 'Lance Stroll')            # menos voltas entre os abandonos
+        self.assertEqual(valores['MaisUltrapassagens'], 'Lewis Hamilton')        # largou 18º, chegou 9º: +9
+        self.assertEqual(pendencias, [])
+        self.assertTrue(any('HAM ganhou 9 posições' in a for a in avisos))
+        self.assertEqual(set(valores), set(app.campos_sessao('Corrida Principal')))
+
+    def test_mais_ultrapassagens_e_largada_menos_chegada(self):
+        # Quem abandonou não conta, mesmo tendo largado lá atrás (Stroll, 20º).
+        ganhos = gabarito_openf1.mais_posicoes_ganhas(self.resultado, self.grid)
+        self.assertEqual(ganhos[0], (9, 44)); self.assertNotIn(18, [n for _, n in ganhos])
+        # Empate no maior ganho: fica para o organizador.
+        empate = self.grid + [{'driver_number': 16, 'position': 19}]          # Leclerc: 19º → 10º, também +9
+        valores, pendencias, _ = self.corrida(grid=[g for g in empate if not (g['driver_number'] == 16 and g['position'] == 7)])
+        self.assertEqual(valores['MaisUltrapassagens'], '')
+        self.assertTrue(any('empate entre HAM, LEC' in p and '+9' in p for p in pendencias))
+        # Sem grid publicado ou ninguém ganhando posições: manual.
+        valores, pendencias, _ = self.corrida(grid=[])
+        self.assertEqual(valores['MaisUltrapassagens'], ''); self.assertTrue(any('grid de largada' in p for p in pendencias))
+        igual = [{'driver_number': r['driver_number'], 'position': r['position']} for r in self.resultado if r.get('position')]
+        valores, pendencias, _ = self.corrida(grid=igual)
+        self.assertEqual(valores['MaisUltrapassagens'], ''); self.assertTrue(any('nenhum piloto' in p for p in pendencias))
+
+    def test_pole_e_sprint(self):
+        quali = [{'driver_number': 63, 'position': 1}, {'driver_number': 1, 'position': 2}]
+        self.assertEqual(gabarito_openf1.gabarito_da_sessao('Qualy Sprint (Pole)', quali, self.pilotos, [], self.PILOTOS)[0], {'Pole': 'George Russell'})
+        valores, pendencias, _ = gabarito_openf1.gabarito_da_sessao('Corrida Sprint', self.resultado, self.pilotos, [], self.PILOTOS)
+        self.assertEqual(set(valores), {f'P{i}' for i in range(1, 9)})
+        self.assertEqual((valores['P1'], valores['P8'], pendencias), ('Lando Norris', 'Kimi Antonelli', []))
+
+    def test_quem_nao_largou_deixa_o_abandono_para_o_organizador(self):
+        resultado = self.resultado + [{'driver_number': 30 + 70, 'position': None, 'number_of_laps': 0, 'dns': True}]
+        self.pilotos[100] = {'driver_number': 100, 'last_name': 'Bottas', 'name_acronym': 'BOT'}
+        valores, pendencias, _ = self.corrida(resultado)
+        self.assertEqual(valores['PrimeiroAbandono'], '')
+        texto = ' '.join(pendencias)
+        self.assertIn('BOT não largou', texto); self.assertIn('STR (volta 20)', texto)
+
+    def test_empate_na_mesma_volta_e_ninguem_abandonando_ficam_em_branco(self):
+        resultado = self.resultado + [{'driver_number': 16 + 1000, 'position': None, 'number_of_laps': 20, 'dnf': True}]
+        self.pilotos[1016] = {'driver_number': 1016, 'last_name': 'Alonso', 'name_acronym': 'ALO'}
+        valores, pendencias, _ = self.corrida(resultado)
+        self.assertEqual(valores['PrimeiroAbandono'], '')
+        self.assertTrue(any('STR, ALO' in p and 'mesma volta' in p for p in pendencias))
+        sem_abandono = [r for r in self.resultado if not r.get('dnf')]
+        valores, pendencias, _ = self.corrida(sem_abandono)
+        self.assertEqual(valores['PrimeiroAbandono'], '')
+        self.assertTrue(any('ninguém abandonou' in p for p in pendencias))
+
+    def test_desclassificado_nao_conta_como_abandono(self):
+        resultado = self.resultado + [{'driver_number': 99, 'position': None, 'number_of_laps': 3, 'dnf': True, 'dsq': True}]
+        resultado = [r for r in resultado if not (r['driver_number'] == 99 and not r.get('dsq'))]
+        self.assertEqual(self.corrida(resultado)[0]['PrimeiroAbandono'], 'Lance Stroll')
+
+    def test_piloto_fora_da_lista_e_empate_de_volta_viram_pendencia(self):
+        resultado = [dict(r, driver_number=99) if r['position'] == 3 else r for r in self.resultado if r['driver_number'] != 99]
+        valores, pendencias, _ = self.corrida(resultado, voltas=[{'driver_number': 1, 'lap_duration': 90.0}, {'driver_number': 3, 'lap_duration': 90.0}])
+        self.assertEqual(valores['P3'], ''); self.assertEqual(valores['VoltaRapida'], '')
+        texto = ' '.join(pendencias)
+        self.assertIn('RES não está na lista', texto); self.assertIn('empate exato', texto)
+        self.assertEqual(self.corrida(voltas=[])[0]['VoltaRapida'], '')
+
+    def test_resultado_incompleto_nao_gera_gabarito(self):
+        with self.assertRaises(gabarito_openf1.ResultadoIndisponivel):
+            self.corrida(self.resultado[:7])
+        with self.assertRaises(gabarito_openf1.ResultadoIndisponivel):
+            gabarito_openf1.gabarito_da_sessao('Classificação Principal (Pole)', [], self.pilotos, [], self.PILOTOS)
+
+    def test_localizar_sessao_gps_recentes_e_espera_apos_a_sessao(self):
+        utc = gabarito_openf1.datetime.fromisoformat
+        reunioes = [{'meeting_key': 1, 'meeting_name': 'Qatar Grand Prix', 'location': 'Lusail', 'date_start': '2026-11-27T13:30:00+00:00', 'date_end': '2026-11-29T18:00:00+00:00'},
+                    {'meeting_key': 2, 'meeting_name': 'Abu Dhabi Grand Prix', 'location': 'Yas Marina', 'date_start': '2026-12-04T09:30:00+00:00', 'date_end': '2026-12-06T15:00:00+00:00'},
+                    {'meeting_key': 3, 'meeting_name': 'Pre-Season Testing', 'location': 'Lusail', 'date_start': '2026-02-11T07:00:00+00:00'},
+                    {'meeting_key': 4, 'meeting_name': 'Las Vegas Grand Prix', 'location': 'Las Vegas', 'date_start': '2026-11-20T00:30:00+00:00', 'date_end': '2026-11-22T06:00:00+00:00'}]
+        agora = utc('2026-12-01T12:00:00+00:00')
+        self.assertEqual(gabarito_openf1.gps_recentes(reunioes, agora), ['Catar', 'Las Vegas'])
+        self.assertEqual(gabarito_openf1.gps_recentes(reunioes, agora, gabarito_openf1.timedelta(days=5)), ['Catar'])
+        sessoes = {1: [{'session_key': 10, 'session_name': 'Qualifying', 'date_end': '2026-11-28T19:00:00+00:00'},
+                       {'session_key': 11, 'session_name': 'Race', 'date_end': '2026-11-29T17:30:00+00:00'}]}
+        self.assertEqual(gabarito_openf1.localizar_sessao('Catar', 'Corrida Principal', 2026, reunioes, sessoes)['session_key'], 11)
+        self.assertIsNone(gabarito_openf1.localizar_sessao('Catar', 'Corrida Sprint', 2026, reunioes, sessoes))
+        self.assertIsNone(gabarito_openf1.localizar_sessao('GP inventado', 'Corrida Principal', 2026, reunioes, sessoes))
+        corrida = sessoes[1][1]
+        self.assertFalse(gabarito_openf1.sessao_concluida(corrida, utc('2026-11-29T19:00:00+00:00')))   # só 1h30 depois
+        self.assertTrue(gabarito_openf1.sessao_concluida(corrida, utc('2026-11-29T19:31:00+00:00')))
+
+    def test_todos_os_gps_do_bolao_tem_local_no_openf1(self):
+        self.assertEqual(set(gabarito_openf1.LOCAL_OPENF1), set(app.lista_gps))
+        self.assertEqual(set(gabarito_openf1.SESSAO_OPENF1), set(app.SESSOES))
+
+
+class HomologacaoAutomaticaTest(unittest.TestCase):
+    """Gravação automática no app: nunca substitui gabarito existente e nunca derruba a página."""
+    def setUp(self):
+        self.arquivo = pd.DataFrame([{'GP': 'Las Vegas', 'Tipo': 'Corrida Principal', 'P1': 'Max Verstappen'}])
+        self.gravacoes = []
+        def ler(nome): return self.arquivo.copy(), 'sha'
+        def escrever(nome, df, sha, mensagem):
+            self.gravacoes.append(mensagem); self.arquivo = df.copy(); return True
+        self.agora = app.fuso_br.localize(app.datetime(2026, 12, 1, 12))
+        app._estado_homologacao_automatica()['ultima'] = None
+        self.patches = [patch.object(app, '_ler_dados_remotos', side_effect=ler), patch.object(app, '_escrever_csv', side_effect=escrever),
+                        patch.object(app, 'GITHUB_TOKEN', 'token-de-teste')]
+        for p in self.patches: p.start()
+
+    def tearDown(self):
+        for p in reversed(self.patches): p.stop()
+        app._estado_homologacao_automatica()['ultima'] = None
+
+    def test_grava_com_origem_e_nao_substitui_o_que_ja_existe(self):
+        self.assertTrue(app.salvar_gabarito_automatico('Catar', 'Corrida Principal', {'P1': 'Kimi Antonelli', 'MaisUltrapassagens': ''}))
+        linha = app.ultimo_registro(self.arquivo, 'Catar', 'Corrida Principal')
+        self.assertEqual((linha['P1'], linha['Origem']), ('Kimi Antonelli', app.ORIGEM_AUTOMATICA))
+        self.assertIn('Gabarito automático (OpenF1): Catar (Corrida Principal)', self.gravacoes[0])
+        self.assertFalse(app.salvar_gabarito_automatico('Las Vegas', 'Corrida Principal', {'P1': 'Lando Norris'}))
+        self.assertEqual(app.ultimo_registro(self.arquivo, 'Las Vegas', 'Corrida Principal')['P1'], 'Max Verstappen')
+        self.assertEqual(len(self.gravacoes), 1)
+
+    def test_gabarito_manual_salvo_depois_perde_a_marca_de_automatico(self):
+        app.salvar_gabarito_automatico('Catar', 'Corrida Principal', {'P1': 'Kimi Antonelli'})
+        with patch.object(app, 'registrar_historico'):
+            app.guardar_dados({'GP': 'Catar', 'Tipo': 'Corrida Principal', 'P1': 'Kimi Antonelli', 'MaisUltrapassagens': 'Max Verstappen'}, app.ARQUIVO_GABARITOS)
+        linha = app.ultimo_registro(self.arquivo, 'Catar', 'Corrida Principal')
+        self.assertEqual(linha['MaisUltrapassagens'], 'Max Verstappen'); self.assertTrue(pd.isna(linha.get('Origem')))
+        self.assertEqual(len(self.arquivo.loc[self.arquivo['GP'] == 'Catar']), 1)
+
+    def rodar(self, buscar, recentes=('Catar', 'Las Vegas')):
+        with patch.object(gabarito_openf1.f1_dados, '_buscar_openf1', return_value=[]), \
+             patch.object(gabarito_openf1, 'gps_recentes', return_value=list(recentes)), \
+             patch.object(gabarito_openf1, 'buscar_gabarito', side_effect=buscar) as busca:
+            rodada = app.homologar_automaticamente(self.agora)
+        return rodada, busca
+
+    def test_rodada_lanca_so_sessoes_recentes_sem_gabarito(self):
+        def buscar(gp, tipo, *a, **k):
+            if tipo == 'Corrida Principal':
+                return {'valores': {'P1': 'Kimi Antonelli', 'MaisUltrapassagens': ''}, 'pendencias': ['Mais ultrapassagens: manual.'], 'avisos': []}
+            raise gabarito_openf1.ResultadoIndisponivel('A fonte ainda não publicou o resultado desta sessão.')
+        rodada, busca = self.rodar(buscar)
+        consultados = {(c.args[0], c.args[1]) for c in busca.call_args_list}
+        self.assertEqual(consultados, {('Catar', 'Classificação Principal (Pole)'), ('Catar', 'Corrida Principal'),
+                                       ('Las Vegas', 'Classificação Principal (Pole)')})          # Las Vegas corrida já existe
+        situacao = {(r['GP'], r['Tipo']): r['Situação'] for r in rodada}
+        self.assertEqual(situacao[('Catar', 'Corrida Principal')], 'Homologado')
+        self.assertEqual(situacao[('Catar', 'Classificação Principal (Pole)')], 'Aguardando')
+        self.assertEqual(app.ultimo_registro(self.arquivo, 'Catar', 'Corrida Principal')['P1'], 'Kimi Antonelli')
+        self.assertEqual(app.ultimo_registro(self.arquivo, 'Las Vegas', 'Corrida Principal')['P1'], 'Max Verstappen')
+
+    def test_respeita_o_intervalo_entre_verificacoes(self):
+        _, busca = self.rodar(lambda *a, **k: (_ for _ in ()).throw(gabarito_openf1.ResultadoIndisponivel('x')))
+        self.assertTrue(busca.called)
+        _, busca = self.rodar(lambda *a, **k: None)
+        busca.assert_not_called()                                   # menos de 10 minutos depois: não consulta
+
+    def test_falha_da_fonte_nunca_chega_a_pagina(self):
+        with patch.object(gabarito_openf1.f1_dados, '_buscar_openf1', side_effect=gabarito_openf1.f1_dados.LimiteOpenF1('limite')):
+            rodada = app.homologar_automaticamente(self.agora)
+        self.assertEqual(rodada[0]['Situação'], 'Adiada'); self.assertEqual(self.gravacoes, [])
+        self.assertFalse(app._estado_homologacao_automatica()['lock'].locked())
+        with patch.object(app, 'GITHUB_TOKEN', None):
+            app._estado_homologacao_automatica()['ultima'] = None
+            self.assertEqual(app.homologar_automaticamente(self.agora), [])
+
+    def test_painel_preenche_o_formulario_com_o_openf1(self):
+        st = MagicMock(); st.session_state = {}
+        st.columns.side_effect = lambda n, *a, **k: [MagicMock() for _ in range(n if isinstance(n, int) else len(n))]
+        st.selectbox.side_effect = lambda rotulo, opcoes, **k: 'Catar' if rotulo == 'Grande Prêmio' else ('Corrida Principal' if rotulo == 'Sessão' else list(opcoes)[k.get('index', 0) or 0])
+        st.button.side_effect = lambda rotulo, **k: rotulo.startswith('Buscar o resultado')
+        st.form_submit_button.return_value = False
+        resultado = {'valores': {'P1': 'Kimi Antonelli', 'VoltaRapida': 'Kimi Antonelli', 'MaisUltrapassagens': ''},
+                     'pendencias': ['Mais ultrapassagens: preencha manualmente.'], 'avisos': [], 'fim': '2026-11-29T17:30:00+00:00'}
+        with patch.object(app, 'st', st), patch.object(app, 'ler_dados', return_value=(self.arquivo, 'sha')), \
+             patch.object(app, 'agora_brasilia', return_value=self.agora), patch.object(gabarito_openf1, 'buscar_gabarito', return_value=resultado):
+            app.admin_gabarito()
+        self.assertEqual(st.form.call_args.args[0], 'gabarito_Catar_Corrida Principal_openf1')
+        escolhidos = {c.kwargs['key']: c.kwargs.get('index') for c in st.selectbox.call_args_list if 'key' in c.kwargs}
+        p1 = escolhidos['gabarito_Catar_Corrida Principal_openf1_P1']
+        self.assertEqual(app.opcoes_pilotos('Kimi Antonelli', historico=True)[p1], 'Kimi Antonelli')
+        self.assertTrue(any('Mais ultrapassagens' in c.args[0] for c in st.warning.call_args_list))
 
 
 class EstatisticasTest(unittest.TestCase):
