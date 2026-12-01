@@ -1765,6 +1765,22 @@ class GabaritoOpenF1Test(unittest.TestCase):
         self.assertEqual(set(valores), {f'P{i}' for i in range(1, 9)})
         self.assertEqual((valores['P1'], valores['P8'], pendencias), ('Lando Norris', 'Kimi Antonelli', []))
 
+    def test_pole_e_de_quem_fez_o_tempo_mesmo_punido_no_grid(self):
+        # Caso real (Las Vegas 2026): Antonelli fez a pole e largou em 6º por punição; Verstappen largou em 1º.
+        sessoes = [{'session_key': 900, 'session_name': 'Qualifying', 'date_end': '2026-11-21T05:00:00+00:00'}]
+        reunioes = [{'meeting_key': 1, 'meeting_name': 'Las Vegas Grand Prix', 'location': 'Las Vegas', 'date_start': '2026-11-20T00:30:00+00:00'}]
+        consultas = []
+        def buscar(endpoint, filtros, **k):
+            consultas.append(endpoint)
+            return {'session_result': [{'driver_number': 12, 'position': 1}, {'driver_number': 3, 'position': 2}],
+                    'starting_grid': [{'driver_number': 3, 'position': 1}, {'driver_number': 12, 'position': 6}],
+                    'drivers': [self.pilotos[12], self.pilotos[3]]}.get(endpoint, [])
+        with patch.object(gabarito_openf1.f1_dados, '_buscar_openf1', side_effect=buscar):
+            r = gabarito_openf1.buscar_gabarito('Las Vegas', 'Classificação Principal (Pole)', 2026, self.PILOTOS,
+                                                gabarito_openf1.datetime.fromisoformat('2026-12-01T12:00:00+00:00'), reunioes, {1: sessoes})
+        self.assertEqual(r['valores'], {'Pole': 'Kimi Antonelli'})
+        self.assertNotIn('starting_grid', consultas)              # a pole nunca olha o grid de largada
+
     def test_quem_nao_largou_deixa_o_abandono_para_o_organizador(self):
         resultado = self.resultado + [{'driver_number': 30 + 70, 'position': None, 'number_of_laps': 0, 'dns': True}]
         self.pilotos[100] = {'driver_number': 100, 'last_name': 'Bottas', 'name_acronym': 'BOT'}

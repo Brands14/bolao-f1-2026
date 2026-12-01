@@ -5,7 +5,9 @@ respeita o limite gratuito de consultas) e devolve os valores do gabarito no for
 com a lista do que precisa ser conferido ou preenchido à mão.
 
 Regras (conferidas contra os gabaritos lançados manualmente em 2026):
-- Pole: 1º colocado da classificação (ou da classificação sprint).
+- Pole: 1º colocado da classificação (ou da classificação sprint), ou seja, quem fez o melhor tempo e
+  entra para a estatística, mesmo que largue mais atrás por punição. O grid de largada não é usado.
+  Caso real: Las Vegas 2026, Antonelli fez a pole e largou em 6º; a pole do bolão é dele.
 - P1 a P10 / P1 a P8: classificação final da corrida (ou da sprint).
 - Melhor volta: menor tempo de volta da corrida.
 - 1º abandono: quem completou menos voltas entre os que não largaram (DNS) ou abandonaram (DNF).
