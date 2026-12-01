@@ -26,6 +26,8 @@ import app
 import f1_dados
 import f1_fontes
 import f1_telas
+import lembretes
+import lembretes_telas
 
 
 def setUpModule():
@@ -312,10 +314,15 @@ class InterfaceTest(unittest.TestCase):
             return pd.DataFrame(),None
         self.mock=patch.object(app,'ler_dados',side_effect=ler)
         self.mock.start()
+        # Data fixa (uma semana antes do GP do Brasil): sem isso o teste depende do dia em que roda
+        # e quebra quando o GP já passou. Quem passa uma data explícita continua recebendo a própria.
+        hoje=app.fuso_br.localize(app.datetime(2026,11,1,12));original=app.agora_brasilia
+        self.relogio=patch.object(app,'agora_brasilia',side_effect=lambda agora=None:original(agora if agora is not None else hoje))
+        self.relogio.start()
         self.at=AppTest.from_file(str(arquivo),default_timeout=10)
 
     def tearDown(self):
-        self.mock.stop();self.temp.cleanup()
+        self.relogio.stop();self.mock.stop();self.temp.cleanup()
 
     def run_ok(self):
         # AppTest 1.31 não aplica format_func ao serializar o valor de selectbox.
@@ -796,6 +803,7 @@ class WhatsAppLembreteTest(unittest.TestCase):
     ADMIN = '5562988887777'
 
     def setUp(self):
+        lembretes.vincular(vars(app))
         self.agora = app.fuso_br.localize(app.datetime(2026, 12, 6, 9, 50))   # Abu Dhabi: fecha 09:59
         self.livro = pd.DataFrame()
         self.gabaritos = pd.DataFrame()
@@ -817,7 +825,7 @@ class WhatsAppLembreteTest(unittest.TestCase):
             patch.object(app, 'WHATSAPP_NUMERO_ADMIN', self.ADMIN),
             patch.object(app, '_ler_dados_remotos', side_effect=ler),
             patch.object(app, '_escrever_csv', side_effect=escrever),
-            patch.object(app, '_enviar_whatsapp_modelo', side_effect=enviar),
+            patch.object(lembretes, '_enviar_whatsapp_modelo', side_effect=enviar),
         ]
         for p in self.patches: p.start()
 
@@ -825,17 +833,17 @@ class WhatsAppLembreteTest(unittest.TestCase):
         for p in reversed(self.patches): p.stop()
 
     def test_normalizacao_de_telefone(self):
-        n = app.normalizar_telefone_whatsapp
+        n = lembretes.normalizar_telefone_whatsapp
         self.assertEqual(n('(62) 99999-1234'), '5562999991234')
         self.assertEqual(n('+55 62 99999-1234'), '5562999991234')
         self.assertEqual(n('62 3333-1234'), '556233331234')
         for ruim in ('', None, '123', 'abc', '1' * 20): self.assertIsNone(n(ruim))
 
     def test_modo_teste_envia_somente_ao_administrador_e_limita(self):
-        r = app.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
+        r = lembretes.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
         self.assertIsNone(r['erro'])
-        self.assertEqual(r['aceitos'], app.LIMITE_TESTE_WHATSAPP)
-        self.assertEqual(r['limitados'], 19 - app.LIMITE_TESTE_WHATSAPP)   # 20 participantes, 1 já palpitou
+        self.assertEqual(r['aceitos'], lembretes.LIMITE_TESTE_WHATSAPP)
+        self.assertEqual(r['limitados'], 19 - lembretes.LIMITE_TESTE_WHATSAPP)   # 20 participantes, 1 já palpitou
         self.assertEqual({t for t, _ in self.enviados}, {self.ADMIN})
         self.assertTrue(all(p[0].startswith('[TESTE] ') for _, p in self.enviados))
         self.assertNotIn('George Fleury', [p[0].removeprefix('[TESTE] ') for _, p in self.enviados])
@@ -844,51 +852,52 @@ class WhatsAppLembreteTest(unittest.TestCase):
         self.assertNotIn(self.ADMIN, self.livro.to_csv())   # só os 4 últimos dígitos vão ao repositório
 
     def test_segundo_envio_nao_duplica_aceitos_mas_recusados_podem_repetir(self):
-        app.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
-        r = app.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
-        self.assertEqual((r['aceitos'], r['ignorados']), (0, app.LIMITE_TESTE_WHATSAPP))
+        lembretes.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
+        r = lembretes.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
+        self.assertEqual((r['aceitos'], r['ignorados']), (0, lembretes.LIMITE_TESTE_WHATSAPP))
         self.livro['Estado'] = 'Recusado'
         self.enviados.clear()
-        r = app.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
-        self.assertEqual(r['aceitos'], app.LIMITE_TESTE_WHATSAPP)
+        r = lembretes.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
+        self.assertEqual(r['aceitos'], lembretes.LIMITE_TESTE_WHATSAPP)
 
     def test_falha_incerta_bloqueia_reenvio_e_recusa_mostra_detalhe(self):
         self.retorno = ('Verificar', 'tempo esgotado')
-        r = app.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
-        self.assertEqual(r['verificar'], app.LIMITE_TESTE_WHATSAPP)
+        r = lembretes.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
+        self.assertEqual(r['verificar'], lembretes.LIMITE_TESTE_WHATSAPP)
         self.assertTrue(r['detalhes'])
         self.enviados.clear()
-        r = app.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
-        self.assertEqual((len(self.enviados), r['ignorados']), (0, app.LIMITE_TESTE_WHATSAPP))
+        r = lembretes.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
+        self.assertEqual((len(self.enviados), r['ignorados']), (0, lembretes.LIMITE_TESTE_WHATSAPP))
 
     def test_participantes_destravado_usa_telefone_de_cada_um_e_so_a_15_minutos(self):
         fones = {'Rodolfo Brandão': '(62) 98888-5678', 'Myke Ribeiro': '62999991234'}
         with patch.object(app, 'BLOQUEAR_WHATSAPP_PALPITEIROS', False), \
-             patch.object(app, '_telefones_whatsapp', return_value=fones):
-            prazo, tarefas, sem = app.preparar_lembretes_whatsapp(self.palpites, self.gabaritos, 'Abu Dhabi', 'Corrida Principal')
+             patch.object(lembretes, '_telefones_whatsapp', return_value=fones):
+            prazo, tarefas, sem = lembretes.preparar_lembretes_whatsapp(self.palpites, self.gabaritos, 'Abu Dhabi', 'Corrida Principal')
             self.assertEqual({t['Usuario']: t['Telefone'] for t in tarefas},
                              {'Rodolfo Brandão': '5562988885678', 'Myke Ribeiro': '5562999991234'})
             self.assertEqual(len(sem), 17)
             with patch.object(app, 'agora_brasilia', return_value=self.agora - app.timedelta(minutes=20)):
-                r = app.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
+                r = lembretes.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
                 self.assertIn('15 minutos', r['erro']); self.assertEqual(self.enviados, [])
-            r = app.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
+            r = lembretes.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
             self.assertEqual(r['aceitos'], 2)
             self.assertEqual({t for t, _ in self.enviados}, {'5562988885678', '5562999991234'})
             self.assertFalse(any(p[0].startswith('[TESTE]') for _, p in self.enviados))
 
     def test_sessao_fechada_ou_sem_configuracao_nao_envia(self):
         with patch.object(app, 'agora_brasilia', return_value=self.agora + app.timedelta(minutes=10)):
-            r = app.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
+            r = lembretes.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
             self.assertIn('encerrados', r['erro']); self.assertEqual(self.enviados, [])
         with patch.object(app, 'WHATSAPP_TOKEN', None):
-            r = app.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
+            r = lembretes.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
             self.assertIn('WHATSAPP_TOKEN', r['erro']); self.assertEqual(self.enviados, [])
 
 
 class WhatsAppEnvioHttpTest(unittest.TestCase):
     """Formato da chamada à Cloud API e tratamento de respostas (urlopen simulado)."""
     def setUp(self):
+        lembretes.vincular(vars(app))
         self.p = [patch.object(app, 'WHATSAPP_TOKEN', 'token-secreto-de-teste'),
                   patch.object(app, 'WHATSAPP_PHONE_ID', '123456'),
                   patch.object(app, 'WHATSAPP_API_VERSAO', 'v23.0'),
@@ -905,7 +914,7 @@ class WhatsAppEnvioHttpTest(unittest.TestCase):
 
     def test_requisicao_no_formato_da_meta(self):
         with patch.object(app.urllib.request, 'urlopen', return_value=self.resposta({'messages': [{'id': 'wamid.X'}]})) as u:
-            estado, _ = app._enviar_whatsapp_modelo('(62) 99999-1234', ['Fulano\nSicrano', 'Abu Dhabi (Corrida)', '06/12 às 09:59', 'https://x.test/'])
+            estado, _ = lembretes._enviar_whatsapp_modelo('(62) 99999-1234', ['Fulano\nSicrano', 'Abu Dhabi (Corrida)', '06/12 às 09:59', 'https://x.test/'])
         self.assertEqual(estado, 'Aceito')
         req = u.call_args.args[0]
         self.assertEqual(req.full_url, 'https://graph.facebook.com/v23.0/123456/messages')
@@ -921,14 +930,14 @@ class WhatsAppEnvioHttpTest(unittest.TestCase):
     def test_hello_world_nao_envia_variaveis(self):
         with patch.object(app, 'WHATSAPP_MODELO', 'hello_world'), patch.object(app, 'WHATSAPP_IDIOMA', 'en_US'), \
              patch.object(app.urllib.request, 'urlopen', return_value=self.resposta({'messages': [{'id': 'a'}]})) as u:
-            self.assertEqual(app._enviar_whatsapp_modelo('5562999991234', ['x'])[0], 'Aceito')
+            self.assertEqual(lembretes._enviar_whatsapp_modelo('5562999991234', ['x'])[0], 'Aceito')
         self.assertNotIn('components', json.loads(u.call_args.args[0].data)['template'])
 
     def test_erro_4xx_recusado_com_codigo_da_meta_sem_vazar_token(self):
         erro = app.urllib.error.HTTPError('u', 400, 'Bad', {}, io.BytesIO(json.dumps(
             {'error': {'code': 131030, 'message': 'Recipient phone number not in allowed list'}}).encode()))
         with patch.object(app.urllib.request, 'urlopen', side_effect=erro):
-            estado, detalhe = app._enviar_whatsapp_modelo('5562999991234', ['a'] * 4)
+            estado, detalhe = lembretes._enviar_whatsapp_modelo('5562999991234', ['a'] * 4)
         self.assertEqual(estado, 'Recusado')
         self.assertIn('131030', detalhe)
         self.assertNotIn('token-secreto-de-teste', detalhe)
@@ -937,27 +946,28 @@ class WhatsAppEnvioHttpTest(unittest.TestCase):
         e500 = app.urllib.error.HTTPError('u', 503, 'x', {}, io.BytesIO(b'{}'))
         for efeito in (e500, TimeoutError('lento'), app.urllib.error.URLError('rede')):
             with patch.object(app.urllib.request, 'urlopen', side_effect=efeito):
-                self.assertEqual(app._enviar_whatsapp_modelo('5562999991234', ['a'] * 4)[0], 'Verificar')
+                self.assertEqual(lembretes._enviar_whatsapp_modelo('5562999991234', ['a'] * 4)[0], 'Verificar')
         with patch.object(app.urllib.request, 'urlopen', return_value=self.resposta({'ok': True})):
-            self.assertEqual(app._enviar_whatsapp_modelo('5562999991234', ['a'] * 4)[0], 'Verificar')
+            self.assertEqual(lembretes._enviar_whatsapp_modelo('5562999991234', ['a'] * 4)[0], 'Verificar')
 
     def test_sem_configuracao_ou_numero_invalido_nao_chama_a_rede(self):
         with patch.object(app.urllib.request, 'urlopen') as u:
-            self.assertEqual(app._enviar_whatsapp_modelo('123', ['a'])[0], 'Recusado')
+            self.assertEqual(lembretes._enviar_whatsapp_modelo('123', ['a'])[0], 'Recusado')
             with patch.object(app, 'WHATSAPP_TOKEN', None):
-                self.assertEqual(app._enviar_whatsapp_modelo('5562999991234', ['a'])[0], 'Recusado')
+                self.assertEqual(lembretes._enviar_whatsapp_modelo('5562999991234', ['a'])[0], 'Recusado')
             u.assert_not_called()
 
     def test_telefones_em_json_invalido_viram_vazio(self):
         with patch.object(app, 'configuracao', side_effect=lambda n, p=None: '{quebrado'):
-            self.assertEqual(app._telefones_whatsapp(), {})
+            self.assertEqual(lembretes._telefones_whatsapp(), {})
         with patch.object(app, 'configuracao', side_effect=lambda n, p=None: '{"Ana": "62999991234"}'):
-            self.assertEqual(app._telefones_whatsapp(), {'Ana': '62999991234'})
+            self.assertEqual(lembretes._telefones_whatsapp(), {'Ana': '62999991234'})
 
 
 class MensagemGrupoWhatsAppTest(unittest.TestCase):
     """Mensagem pronta para colar no grupo: texto, link do WhatsApp e painel (st simulado)."""
     def setUp(self):
+        lembretes.vincular(vars(app))
         self.limite = app.fuso_br.localize(app.datetime(2026, 12, 6, 9, 59))   # Abu Dhabi, domingo
         self.cedo = app.fuso_br.localize(app.datetime(2026, 12, 5, 20, 0))
 
@@ -966,14 +976,14 @@ class MensagemGrupoWhatsAppTest(unittest.TestCase):
             {'Usuario': 'George Fleury', 'GP': 'Abu Dhabi', 'Tipo': 'Corrida Principal'},
             {'Usuario': 'Myke Ribeiro', 'GP': 'Abu Dhabi', 'Tipo': 'Classificação Principal (Pole)'},
             {'Usuario': 'Rodolfo Brandão', 'GP': 'Catar', 'Tipo': 'Corrida Principal'}])
-        r = app.palpiteiros_pendentes(palpites, 'Abu Dhabi', 'Corrida Principal')
+        r = lembretes.palpiteiros_pendentes(palpites, 'Abu Dhabi', 'Corrida Principal')
         self.assertNotIn('George Fleury', r)
         self.assertIn('Myke Ribeiro', r); self.assertIn('Rodolfo Brandão', r)
         self.assertEqual(len(r), len(app.participantes) - 1)
-        self.assertEqual(app.palpiteiros_pendentes(pd.DataFrame(), 'Abu Dhabi', 'Corrida Principal'), list(app.participantes))
+        self.assertEqual(lembretes.palpiteiros_pendentes(pd.DataFrame(), 'Abu Dhabi', 'Corrida Principal'), list(app.participantes))
 
     def test_mensagem_normal(self):
-        m = app.montar_mensagem_grupo_whatsapp('Abu Dhabi', 'Corrida Principal', self.limite, ['Ana', 'Beto'], self.cedo)
+        m = lembretes.montar_mensagem_grupo_whatsapp('Abu Dhabi', 'Corrida Principal', self.limite, ['Ana', 'Beto'], self.cedo)
         self.assertTrue(m.startswith('🏁 *Bolão F1*'))
         self.assertIn('*GP de Abu Dhabi · Corrida Principal*', m)
         self.assertIn('domingo (06/12) às 09:59 (Brasília)', m)
@@ -981,14 +991,14 @@ class MensagemGrupoWhatsAppTest(unittest.TestCase):
         self.assertTrue(m.rstrip().endswith(app.URL_PLATAFORMA))
 
     def test_mensagem_de_ultimos_minutos_e_sem_pendentes(self):
-        m = app.montar_mensagem_grupo_whatsapp('Abu Dhabi', 'Corrida Principal', self.limite, ['Ana'], self.limite - app.timedelta(minutes=20))
+        m = lembretes.montar_mensagem_grupo_whatsapp('Abu Dhabi', 'Corrida Principal', self.limite, ['Ana'], self.limite - app.timedelta(minutes=20))
         self.assertTrue(m.startswith('⚠️ *ÚLTIMOS MINUTOS!*'))
-        self.assertIsNone(app.montar_mensagem_grupo_whatsapp('Abu Dhabi', 'Corrida Principal', self.limite, [], self.cedo))
+        self.assertIsNone(lembretes.montar_mensagem_grupo_whatsapp('Abu Dhabi', 'Corrida Principal', self.limite, [], self.cedo))
 
     def test_link_do_whatsapp_preserva_o_texto(self):
         from urllib.parse import unquote
-        m = app.montar_mensagem_grupo_whatsapp('Abu Dhabi', 'Corrida Principal', self.limite, ['José & Maria'], self.cedo)
-        link = app.link_whatsapp_texto(m)
+        m = lembretes.montar_mensagem_grupo_whatsapp('Abu Dhabi', 'Corrida Principal', self.limite, ['José & Maria'], self.cedo)
+        link = lembretes.link_whatsapp_texto(m)
         self.assertTrue(link.startswith('https://wa.me/?text='))
         self.assertNotIn('\n', link); self.assertNotIn(' ', link); self.assertNotIn('(', link)
         self.assertEqual(unquote(link.removeprefix('https://wa.me/?text=')), m)
@@ -999,11 +1009,11 @@ class MensagemGrupoWhatsAppTest(unittest.TestCase):
         palpites = pd.DataFrame([{'Usuario': 'George Fleury', 'GP': 'Abu Dhabi', 'Tipo': 'Corrida Principal'}])
         agora = app.fuso_br.localize(app.datetime(2026, 12, 5, 20, 0))
         def ler(arquivo): return (palpites if arquivo == app.ARQUIVO_DADOS else pd.DataFrame()), 'sha'
-        with patch.object(app, 'st', st), patch.object(app, 'ler_dados', side_effect=ler), \
+        with patch.object(lembretes_telas, 'st', st), patch.object(app, 'ler_dados', side_effect=ler), \
              patch.object(app, 'agora_brasilia', return_value=agora), \
              patch.object(app, 'gps_disponiveis_palpite', return_value=['Abu Dhabi']), \
              patch.object(app, 'sessoes_disponiveis', return_value=['Corrida Principal']):
-            app.admin_lembretes_grupo_whatsapp()
+            lembretes_telas.admin_lembretes_grupo_whatsapp()
         texto = st.code.call_args.args[0]
         self.assertIn('Ainda não palpitaram:', texto)
         self.assertNotIn('George Fleury', texto)
@@ -1012,17 +1022,17 @@ class MensagemGrupoWhatsAppTest(unittest.TestCase):
 
     def test_mensagem_individual_e_link_do_contato(self):
         from urllib.parse import unquote
-        m = app.mensagem_individual_whatsapp('Delvânia Belo', 'Abu Dhabi', 'Corrida Principal', self.limite, self.cedo)
+        m = lembretes.mensagem_individual_whatsapp('Delvânia Belo', 'Abu Dhabi', 'Corrida Principal', self.limite, self.cedo)
         self.assertTrue(m.startswith('Olá, Delvânia! 🏁'))
         self.assertIn('*GP de Abu Dhabi · Corrida Principal*', m)
         self.assertIn('domingo (06/12) às 09:59', m)
-        u = app.mensagem_individual_whatsapp('Delvânia Belo', 'Abu Dhabi', 'Corrida Principal', self.limite, self.limite - app.timedelta(minutes=10))
+        u = lembretes.mensagem_individual_whatsapp('Delvânia Belo', 'Abu Dhabi', 'Corrida Principal', self.limite, self.limite - app.timedelta(minutes=10))
         self.assertTrue(u.startswith('⚠️ Delvânia, últimos minutos!'))
-        link = app.link_whatsapp_contato('(62) 99999-1234', m)
+        link = lembretes.link_whatsapp_contato('(62) 99999-1234', m)
         self.assertTrue(link.startswith('https://wa.me/5562999991234?text='))
         self.assertNotIn(' ', link); self.assertNotIn('\n', link)
         self.assertEqual(unquote(link.split('?text=', 1)[1]), m)
-        for ruim in (None, '', '123'): self.assertIsNone(app.link_whatsapp_contato(ruim, m))
+        for ruim in (None, '', '123'): self.assertIsNone(lembretes.link_whatsapp_contato(ruim, m))
 
     def test_painel_cria_botao_so_para_pendentes_com_telefone(self):
         st = MagicMock()
@@ -1031,12 +1041,12 @@ class MensagemGrupoWhatsAppTest(unittest.TestCase):
         agora = app.fuso_br.localize(app.datetime(2026, 12, 6, 9, 50))
         fones = {'George Fleury': '62911110000', 'Myke Ribeiro': '(62) 99999-1234', 'Fulano Inexistente': '62900000000'}
         def ler(arquivo): return (palpites if arquivo == app.ARQUIVO_DADOS else pd.DataFrame()), 'sha'
-        with patch.object(app, 'st', st), patch.object(app, 'ler_dados', side_effect=ler), \
+        with patch.object(lembretes_telas, 'st', st), patch.object(app, 'ler_dados', side_effect=ler), \
              patch.object(app, 'agora_brasilia', return_value=agora), \
-             patch.object(app, '_telefones_whatsapp', return_value=fones), \
+             patch.object(lembretes_telas, '_telefones_whatsapp', return_value=fones), \
              patch.object(app, 'gps_disponiveis_palpite', return_value=['Abu Dhabi']), \
              patch.object(app, 'sessoes_disponiveis', return_value=['Corrida Principal']):
-            app.admin_lembretes_grupo_whatsapp()
+            lembretes_telas.admin_lembretes_grupo_whatsapp()
         botoes = [c.args[0] for c in st.markdown.call_args_list if 'Avisar no WhatsApp' in c.args[0]]
         self.assertEqual(len(botoes), 1)                      # só Myke: George já palpitou, os demais sem telefone
         self.assertIn('Myke Ribeiro', botoes[0]); self.assertIn('wa.me/5562999991234', botoes[0])
@@ -1047,11 +1057,11 @@ class MensagemGrupoWhatsAppTest(unittest.TestCase):
         st = MagicMock()
         st.selectbox.side_effect = lambda rotulo, opcoes, **k: opcoes[0]
         agora = app.fuso_br.localize(app.datetime(2026, 12, 5, 20, 0))
-        with patch.object(app, 'st', st), patch.object(app, 'ler_dados', return_value=(pd.DataFrame(), 'sha')), \
-             patch.object(app, 'agora_brasilia', return_value=agora), patch.object(app, '_telefones_whatsapp', return_value={}), \
+        with patch.object(lembretes_telas, 'st', st), patch.object(app, 'ler_dados', return_value=(pd.DataFrame(), 'sha')), \
+             patch.object(app, 'agora_brasilia', return_value=agora), patch.object(lembretes_telas, '_telefones_whatsapp', return_value={}), \
              patch.object(app, 'gps_disponiveis_palpite', return_value=['Abu Dhabi']), \
              patch.object(app, 'sessoes_disponiveis', return_value=['Corrida Principal']):
-            app.admin_lembretes_grupo_whatsapp()
+            lembretes_telas.admin_lembretes_grupo_whatsapp()
         self.assertTrue(any('TELEFONES_WHATSAPP' in c.args[0] for c in st.info.call_args_list))
         st.error.assert_not_called()
 
@@ -1061,11 +1071,11 @@ class MensagemGrupoWhatsAppTest(unittest.TestCase):
         todos = pd.DataFrame([{'Usuario': p, 'GP': 'Abu Dhabi', 'Tipo': 'Corrida Principal'} for p in app.participantes])
         agora = app.fuso_br.localize(app.datetime(2026, 12, 5, 20, 0))
         def ler(arquivo): return (todos if arquivo == app.ARQUIVO_DADOS else pd.DataFrame()), 'sha'
-        with patch.object(app, 'st', st), patch.object(app, 'ler_dados', side_effect=ler), \
+        with patch.object(lembretes_telas, 'st', st), patch.object(app, 'ler_dados', side_effect=ler), \
              patch.object(app, 'agora_brasilia', return_value=agora), \
              patch.object(app, 'gps_disponiveis_palpite', return_value=['Abu Dhabi']), \
              patch.object(app, 'sessoes_disponiveis', return_value=['Corrida Principal']):
-            app.admin_lembretes_grupo_whatsapp()
+            lembretes_telas.admin_lembretes_grupo_whatsapp()
         st.success.assert_called_once(); st.code.assert_not_called()
 
 
@@ -1159,6 +1169,23 @@ class CentralOpenF1DadosTest(_DadosFalsosF1, unittest.TestCase):
         self.assertEqual(list(ev.columns), ['NOR', 'HAM'])
         self.assertTrue(pd.isna(ev.loc[5, 'NOR']))                # 140 s fica de fora
         self.assertEqual(ev.loc[3, 'NOR'], 90.0)
+
+    def test_volta_apos_a_bandeirada_sem_tempo_nao_conta(self):
+        # Caso real (Catar 2026): o OpenF1 registra a volta de desaceleração sem tempo depois da bandeirada.
+        extra = {'driver_number': 1, 'lap_number': 7, 'date_start': self.iso(600), 'lap_duration': None}
+        meio = dict(next(v for v in self.voltas if v['driver_number'] == 44 and v['lap_number'] == 3), lap_duration=None)
+        # Caso real (Hamilton, Catar 2026): a fonte omitiu o registro de uma volta no meio da corrida.
+        voltas = [v for v in self.voltas if not (v['driver_number'] == 44 and v['lap_number'] == 3)
+                  and not (v['driver_number'] == 81 and v['lap_number'] == 2)] + [meio, extra]
+        resumo, _ = f1_dados.resumo_voltas_f1(voltas, self.mapa)
+        por_sigla = resumo.set_index('Piloto')['Voltas']
+        # sem a 7ª do NOR; a volta sem tempo do meio do HAM fica; o PIA completou 6 mesmo faltando um registro
+        self.assertEqual((por_sigla['NOR'], por_sigla['HAM'], por_sigla['PIA']), (6, 6, 6))
+        self.assertEqual(f1_dados.tabela_voltas_piloto_f1(voltas, 1)['Volta'].tolist(), [1, 2, 3, 4, 5, 6])
+        stints = [{'driver_number': 1, 'stint_number': 1, 'compound': 'HARD', 'lap_start': 1, 'lap_end': None}]
+        self.assertEqual(len(f1_dados.voltas_por_pneu_f1(stints, voltas)), 6)
+        self.assertEqual(len(f1_dados.sem_voltas_finais_sem_tempo_f1(voltas)), len(voltas) - 1)
+        self.assertEqual(f1_dados.sem_voltas_finais_sem_tempo_f1(None), [])
 
     def test_tabela_de_voltas_do_piloto(self):
         t = f1_dados.tabela_voltas_piloto_f1(self.voltas, 1)
@@ -1399,6 +1426,259 @@ class CentralOpenF1TelasTest(_DadosFalsosF1, unittest.TestCase):
              patch.object(app, 'agora_brasilia', return_value=f1_dados.fuso_br.localize(f1_dados.datetime(2026, 11, 29, 12))):
             app.tela_calendario_f1(2026)
         st.dataframe.assert_called_once(); st.warning.assert_not_called()
+
+
+class LembretesEmailTest(unittest.TestCase):
+    """Lembretes por e-mail: rede e GitHub simulados (o envio real é sempre substituído)."""
+    def setUp(self):
+        lembretes.vincular(vars(app))
+        self.agora = app.fuso_br.localize(app.datetime(2026, 12, 6, 9, 50))   # Abu Dhabi: fecha 09:59
+        self.livro = pd.DataFrame()
+        self.palpites = pd.DataFrame([{'Usuario': 'George Fleury', 'GP': 'Abu Dhabi', 'Tipo': 'Corrida Principal'}])
+        self.enviados = []
+        self.aceita = True
+        def ler(arquivo):
+            if arquivo == app.ARQUIVO_DADOS: return self.palpites.copy(), 'sha'
+            if arquivo == app.ARQUIVO_GABARITOS: return pd.DataFrame(), 'sha'
+            return self.livro.copy(), 'sha'
+        def escrever(arquivo, df, sha, mensagem):
+            self.livro = df.copy(); return True
+        def enviar(assunto, texto, html, destino, copia_admin=True):
+            self.enviados.append({'assunto': assunto, 'texto': texto, 'html': html, 'destino': destino, 'copia_admin': copia_admin})
+            return self.aceita
+        self.patches = [patch.object(app, 'agora_brasilia', return_value=self.agora), patch.object(app, 'BREVO_API_KEY', 'chave-de-teste'),
+                        patch.object(app, '_ler_dados_remotos', side_effect=ler), patch.object(app, '_escrever_csv', side_effect=escrever),
+                        patch.object(app, '_enviar_email_brevo', side_effect=enviar)]
+        for p in self.patches: p.start()
+
+    def tearDown(self):
+        for p in reversed(self.patches): p.stop()
+
+    def test_modo_teste_envia_todos_somente_ao_administrador(self):
+        r = lembretes.enviar_lembretes('Abu Dhabi', 'Corrida Principal')
+        esperados = len(app.participantes) - 1                        # George já palpitou
+        self.assertIsNone(r['erro'])
+        self.assertEqual((r['aceitos'], r['verificar'], r['cancelados'], r['ignorados']), (esperados, 0, 0, 0))
+        self.assertEqual({e['destino'] for e in self.enviados}, {app.destinatario_email('qualquer@exemplo.com')})
+        self.assertTrue(all(e['assunto'].startswith('[TESTE ADMIN] ') for e in self.enviados))
+        self.assertTrue(all(e['copia_admin'] is False for e in self.enviados))
+        self.assertEqual(len(self.livro), esperados); self.assertEqual(set(self.livro['Estado']), {'Aceito'})
+        self.assertNotIn('George Fleury', set(self.livro['Usuario']))
+
+    def test_segundo_envio_ignora_reservados_e_cancelados_podem_repetir(self):
+        lembretes.enviar_lembretes('Abu Dhabi', 'Corrida Principal')
+        r = lembretes.enviar_lembretes('Abu Dhabi', 'Corrida Principal')
+        self.assertEqual((r['aceitos'], r['ignorados']), (0, len(app.participantes) - 1))
+        self.livro['Estado'] = 'Cancelado'; self.enviados.clear()
+        r = lembretes.enviar_lembretes('Abu Dhabi', 'Corrida Principal')
+        self.assertEqual(r['aceitos'], len(app.participantes) - 1)
+
+    def test_envio_nao_aceito_fica_para_conferencia_e_bloqueia_reenvio(self):
+        self.aceita = False
+        r = lembretes.enviar_lembretes('Abu Dhabi', 'Corrida Principal')
+        self.assertEqual((r['aceitos'], r['verificar']), (0, len(app.participantes) - 1))
+        self.assertEqual(set(self.livro['Estado']), {'Verificar'})
+        self.enviados.clear(); self.aceita = True
+        r = lembretes.enviar_lembretes('Abu Dhabi', 'Corrida Principal')
+        self.assertEqual((len(self.enviados), r['ignorados']), (0, len(app.participantes) - 1))
+
+    def test_destravado_vai_para_cada_participante_e_so_nos_30_minutos_finais(self):
+        with patch.object(app, 'BLOQUEAR_EMAILS_PALPITEIROS', False):
+            with patch.object(app, 'agora_brasilia', return_value=self.agora - app.timedelta(minutes=25)):
+                r = lembretes.enviar_lembretes('Abu Dhabi', 'Corrida Principal')
+                self.assertIn('30 minutos', r['erro']); self.assertEqual(self.enviados, [])
+            r = lembretes.enviar_lembretes('Abu Dhabi', 'Corrida Principal')
+        self.assertEqual(r['aceitos'], len(app.participantes) - 1)
+        destinos = {e['destino'] for e in self.enviados}
+        self.assertEqual(destinos, {app.emails_autorizados[u].strip() for u in app.participantes if u != 'George Fleury'})
+        self.assertFalse(any(e['assunto'].startswith('[TESTE ADMIN]') for e in self.enviados))
+
+    def test_sem_chave_ou_sessao_fechada_nao_envia(self):
+        with patch.object(app, 'BREVO_API_KEY', None):
+            r = lembretes.enviar_lembretes('Abu Dhabi', 'Corrida Principal')
+            self.assertIn('chave Brevo', r['erro'])
+        with patch.object(app, 'agora_brasilia', return_value=self.agora + app.timedelta(minutes=10)):
+            r = lembretes.enviar_lembretes('Abu Dhabi', 'Corrida Principal')
+            self.assertIn('encerrados', r['erro'])
+        self.assertEqual(self.enviados, [])
+
+    def test_quem_palpitou_no_meio_do_lote_e_cancelado(self):
+        antes = {'n': 0}
+        original = app._enviar_email_brevo.side_effect
+        def enviar_e_palpitar(assunto, texto, html, destino, copia_admin=True):
+            antes['n'] += 1
+            if antes['n'] == 1:      # depois do 1º envio, o 2º da fila palpita
+                alvo = [u for u in app.participantes if u != 'George Fleury'][1]
+                self.palpites = pd.concat([self.palpites, pd.DataFrame([{'Usuario': alvo, 'GP': 'Abu Dhabi', 'Tipo': 'Corrida Principal'}])], ignore_index=True)
+            return original(assunto, texto, html, destino, copia_admin)
+        app._enviar_email_brevo.side_effect = enviar_e_palpitar
+        r = lembretes.enviar_lembretes('Abu Dhabi', 'Corrida Principal')
+        self.assertEqual(r['cancelados'], 1)
+        self.assertEqual(r['aceitos'], len(app.participantes) - 2)    # 19 pendentes, 1 palpitou no meio do lote
+
+    def test_preparar_aponta_participantes_sem_email_valido(self):
+        with patch.object(app, 'emails_autorizados', {'Alaerte Fleury': 'a@x.com', 'César Gaudie': 'sem-arroba'}):
+            prazo, tarefas, sem = lembretes.preparar_lembretes(self.palpites, pd.DataFrame(), 'Abu Dhabi', 'Corrida Principal')
+        self.assertEqual([t['Usuario'] for t in tarefas], ['Alaerte Fleury'])
+        self.assertIn('César Gaudie', sem); self.assertIn('Delvânia Belo', sem)
+        with patch.object(app, 'agora_brasilia', return_value=self.agora + app.timedelta(minutes=30)):   # sessão já fechada
+            self.assertEqual(lembretes.preparar_lembretes(self.palpites, pd.DataFrame(), 'Abu Dhabi', 'Corrida Principal')[1:], ([], []))
+
+    def test_conteudo_do_email(self):
+        tarefa = {'Usuario': 'Ana <Silva>', 'GP': 'Abu Dhabi', 'Tipo': 'Corrida Principal', 'Modo': 'Participantes',
+                  'Limite': app.fuso_br.localize(app.datetime(2026, 12, 6, 9, 59)).isoformat(), 'Email': 'ana@x.com'}
+        assunto, texto, html = lembretes.montar_email_lembrete(tarefa)
+        self.assertEqual(assunto, '🏁 Palpites F1 — falta seu palpite para Abu Dhabi (Corrida Principal)')
+        self.assertIn('Prazo final: 06/12/2026 às 09:59:00 (Brasília). Restam aproximadamente 9 minutos.', texto)
+        self.assertIn(app.URL_PLATAFORMA, texto)
+        self.assertIn('Ana &lt;Silva&gt;', html); self.assertNotIn('<Silva>', html)       # escape de HTML
+        self.assertIn(f'href="{app.URL_PLATAFORMA}"', html)
+        teste = dict(tarefa, Modo='Teste')
+        a2, t2, _ = lembretes.montar_email_lembrete(teste)
+        self.assertTrue(a2.startswith('[TESTE ADMIN] ')); self.assertTrue(t2.startswith('Prévia de lembrete para Ana <Silva>.'))
+
+
+class LembretesEmailTelaTest(unittest.TestCase):
+    """Painel de lembretes por e-mail com o Streamlit simulado."""
+    def setUp(self):
+        lembretes.vincular(vars(app))
+
+    def executar(self, clique=False, chave='chave-de-teste', resumo=None, bloquear=True, agora=None):
+        st = MagicMock()
+        st.selectbox.side_effect = lambda rotulo, opcoes, **k: list(opcoes)[0]
+        st.button.return_value = clique
+        palpites = pd.DataFrame([{'Usuario': 'George Fleury', 'GP': 'Abu Dhabi', 'Tipo': 'Corrida Principal'}])
+        agora = agora or app.fuso_br.localize(app.datetime(2026, 12, 5, 20, 0))
+        def ler(arquivo): return (palpites if arquivo == app.ARQUIVO_DADOS else pd.DataFrame()), 'sha'
+        envio = MagicMock(return_value=resumo or {'aceitos': 3, 'verificar': 0, 'cancelados': 0, 'ignorados': 0, 'sem_email': [], 'erro': None})
+        with patch.object(lembretes_telas, 'st', st), patch.object(app, 'ler_dados', side_effect=ler), patch.object(app, 'agora_brasilia', return_value=agora), \
+             patch.object(app, 'BREVO_API_KEY', chave), patch.object(app, 'BLOQUEAR_EMAILS_PALPITEIROS', bloquear), \
+             patch.object(app, 'gps_disponiveis_palpite', return_value=['Abu Dhabi']), \
+             patch.object(app, 'sessoes_disponiveis', return_value=['Corrida Principal']), patch.object(lembretes_telas, 'enviar_lembretes', envio):
+            lembretes_telas.admin_lembretes()
+        return st, envio
+
+    def test_painel_em_modo_teste_lista_destinos_e_libera_o_botao(self):
+        st, envio = self.executar()
+        self.assertIn('Modo de testes ativo', st.info.call_args_list[0].args[0])
+        self.assertIn(app.EMAIL_ADMIN, st.info.call_args_list[0].args[0])
+        self.assertEqual(len(st.dataframe.call_args_list[0].args[0]), len(app.participantes) - 1)
+        self.assertEqual(st.button.call_args.kwargs['key'], 'enviar_lembretes')
+        self.assertFalse(st.button.call_args.kwargs['disabled'])
+        envio.assert_not_called(); st.error.assert_not_called()
+
+    def test_botao_fica_desabilitado_sem_chave_e_fora_da_janela(self):
+        st, _ = self.executar(chave=None)
+        self.assertTrue(st.button.call_args.kwargs['disabled'])
+        st, _ = self.executar(bloquear=False)                       # destravado e faltam horas: fora da janela de 30 minutos
+        self.assertTrue(st.button.call_args.kwargs['disabled'])
+        self.assertTrue(any('30 minutos finais' in c.args[0] for c in st.info.call_args_list))
+
+    def test_clique_envia_e_mostra_o_resumo(self):
+        st, envio = self.executar(clique=True)
+        envio.assert_called_once_with('Abu Dhabi', 'Corrida Principal')
+        self.assertTrue(any('Aceitos pelo Brevo: 3' in c.args[0] for c in st.info.call_args_list))
+        st.error.assert_not_called()
+        st, envio = self.executar(clique=True, resumo={'aceitos': 0, 'verificar': 0, 'cancelados': 0, 'ignorados': 0, 'sem_email': [], 'erro': 'Configure a chave Brevo antes de enviar lembretes.'})
+        self.assertIn('chave Brevo', st.error.call_args.args[0])
+
+
+class LembretesIsoladosTest(unittest.TestCase):
+    """Módulo de lembretes sozinho: sem Streamlit e sem app.py. O ambiente é um espaço de nomes falso."""
+    def setUp(self):
+        fuso = lembretes.pytz.timezone('America/Sao_Paulo')
+        self.limite = fuso.localize(lembretes.datetime(2026, 12, 6, 9, 59))
+        self.agora = fuso.localize(lembretes.datetime(2026, 12, 6, 9, 50))
+        self.participantes = ['Ana Lima', 'Beto Souza', 'Carla Dias', 'Davi Melo']
+        self.palpites = pd.DataFrame([{'Usuario': 'Ana Lima', 'GP': 'Abu Dhabi', 'Tipo': 'Corrida Principal'}])
+        self.livro = pd.DataFrame()
+        self.emails = []
+        self.salvos = []
+        def ler(arquivo): return (self.palpites.copy() if arquivo == 'palpites.csv' else (pd.DataFrame() if arquivo == 'gabaritos.csv' else self.livro.copy())), 'sha'
+        def alterar(transformar, arquivo, colunas):
+            novo, contexto = transformar(self.livro.copy())
+            if novo is not None:
+                self.livro = novo.copy()
+            return contexto
+        def enviar_email(assunto, texto, html, destino, copia_admin=True):
+            self.emails.append((destino, assunto)); return True
+        self.ambiente = {
+            'AGENDA_F1_2026': [], 'ARQUIVO_DADOS': 'palpites.csv', 'ARQUIVO_GABARITOS': 'gabaritos.csv',
+            'BLOQUEAR_EMAILS_PALPITEIROS': True, 'BLOQUEAR_WHATSAPP_PALPITEIROS': True, 'BREVO_API_KEY': 'chave', 'EMAIL_ADMIN': 'admin@exemplo.com',
+            'URL_PLATAFORMA': 'https://bolao.exemplo/', 'WHATSAPP_API_VERSAO': 'v23.0', 'WHATSAPP_IDIOMA': 'pt_BR', 'WHATSAPP_MODELO': 'lembrete_palpite',
+            'WHATSAPP_NUMERO_ADMIN': '5562988887777', 'WHATSAPP_PHONE_ID': '123', 'WHATSAPP_TOKEN': 'token',
+            '_alterar_livro_apuracao': alterar, '_endereco_email_simples': lambda e: '@' in e, '_enviar_email_brevo': enviar_email,
+            '_ler_dados_remotos': ler, 'agora_brasilia': lambda agora=None: self.agora, 'configuracao': lambda nome, padrao=None: padrao,
+            'destinatario_email': lambda e: 'admin@exemplo.com', 'emails_autorizados': {p: p.split()[0].lower() + '@exemplo.com' for p in self.participantes},
+            'estado_prazo_palpite': lambda gp, tipo, gab, agora=None, agenda=None: {'aberto': True, 'inicio': None, 'limite': self.limite, 'motivo': ''},
+            'fuso_br': fuso, 'gps_disponiveis_palpite': lambda g: ['Abu Dhabi'], 'ler_dados': ler, 'logger': __import__('logging').getLogger('teste'),
+            'participantes': self.participantes, 'sessoes_disponiveis': lambda gp: ['Corrida Principal']}
+        lembretes.vincular(self.ambiente)
+
+    def test_ligacao_incompleta_falha_na_partida_com_mensagem_clara(self):
+        incompleto = dict(self.ambiente); del incompleto['BREVO_API_KEY']; del incompleto['participantes']
+        with self.assertRaises(RuntimeError) as erro:
+            lembretes.vincular(incompleto)
+        self.assertIn('BREVO_API_KEY', str(erro.exception)); self.assertIn('participantes', str(erro.exception))
+        self.assertEqual(set(lembretes.DEPENDENCIAS), set(self.ambiente))     # o contrato é exatamente este
+
+    def test_uso_sem_ligar_da_erro_explicativo(self):
+        with self.assertRaises(AttributeError) as erro:
+            lembretes._Contexto().participantes
+        self.assertIn('vinculado', str(erro.exception))
+
+    def test_lembrete_por_email_funciona_so_com_o_ambiente_falso(self):
+        r = lembretes.enviar_lembretes('Abu Dhabi', 'Corrida Principal')
+        self.assertIsNone(r['erro']); self.assertEqual(r['aceitos'], 3)           # Ana já palpitou
+        self.assertEqual({d for d, _ in self.emails}, {'admin@exemplo.com'})      # modo teste: só o administrador
+        self.assertEqual(set(self.livro['Estado']), {'Aceito'})
+        self.assertEqual(lembretes.enviar_lembretes('Abu Dhabi', 'Corrida Principal')['ignorados'], 3)
+
+    def test_lembrete_por_whatsapp_funciona_so_com_o_ambiente_falso(self):
+        enviados = []
+        def falso(telefone, parametros): enviados.append((telefone, parametros)); return 'Aceito', ''
+        with patch.object(lembretes, '_enviar_whatsapp_modelo', side_effect=falso):
+            r = lembretes.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
+        self.assertIsNone(r['erro']); self.assertEqual(r['aceitos'], 3)
+        self.assertEqual({t for t, _ in enviados}, {'5562988887777'})
+        self.assertTrue(all(p[0].startswith('[TESTE] ') for _, p in enviados))
+        self.assertEqual(set(self.livro['Telefone_final']), {'7777'})
+
+    def test_modo_teste_limita_o_lote_mesmo_com_muitos_pendentes(self):
+        self.participantes.extend(['Edu Reis', 'Fabi Nunes', 'Gil Prado'])          # 6 pendentes
+        enviados = []
+        def falso(telefone, parametros): enviados.append(telefone); return 'Aceito', ''
+        with patch.object(lembretes, '_enviar_whatsapp_modelo', side_effect=falso):
+            r = lembretes.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
+        self.assertEqual((r['aceitos'], r['limitados'], len(enviados)), (lembretes.LIMITE_TESTE_WHATSAPP, 3, 3))
+
+    def test_destravado_usa_o_telefone_de_cada_participante(self):
+        self.ambiente['BLOQUEAR_WHATSAPP_PALPITEIROS'] = False
+        enviados = []
+        def falso(telefone, parametros): enviados.append(telefone); return 'Aceito', ''
+        with patch.object(lembretes, '_telefones_whatsapp', return_value={'Beto Souza': '(62) 98888-5678', 'Carla Dias': '62999991234'}), \
+             patch.object(lembretes, '_enviar_whatsapp_modelo', side_effect=falso):
+            r = lembretes.enviar_lembretes_whatsapp('Abu Dhabi', 'Corrida Principal')
+        self.assertEqual(sorted(enviados), ['5562988885678', '5562999991234'])
+        self.assertEqual(r['aceitos'], 2)
+
+    def test_configuracao_mudada_no_ambiente_vale_na_hora(self):
+        self.ambiente['BREVO_API_KEY'] = None                # o ambiente muda depois da ligação: o módulo enxerga
+        self.assertIn('chave Brevo', lembretes.enviar_lembretes('Abu Dhabi', 'Corrida Principal')['erro'])
+
+
+class LigacaoDosLembretesNoAppTest(unittest.TestCase):
+    def test_importar_o_app_liga_o_modulo_de_lembretes(self):
+        """Num processo novo, só importar o app já deixa os lembretes prontos (é o que o Streamlit faz na partida)."""
+        import subprocess
+        codigo = ("import app, lembretes\n"
+                  "assert lembretes.ctx.participantes is app.participantes\n"
+                  "assert lembretes.ctx.ler_dados is app.ler_dados\n"
+                  "assert lembretes.ctx.WHATSAPP_MODELO == app.WHATSAPP_MODELO\n"
+                  "print('LIGADO')\n")
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p))
+        r = subprocess.run([sys.executable, '-c', codigo], capture_output=True, text=True, cwd=str(ROOT), env=env, timeout=120)
+        self.assertIn('LIGADO', r.stdout, r.stderr[-800:])
 
 
 class EstatisticasTest(unittest.TestCase):

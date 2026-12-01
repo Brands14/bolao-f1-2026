@@ -61,6 +61,27 @@ def _inteiro_f1(valor):
         return None
 
 
+def sem_voltas_finais_sem_tempo_f1(voltas):
+    """Remove, de cada piloto, as voltas sem tempo depois da última volta cronometrada.
+
+    O OpenF1 registra a volta de desaceleração após a bandeirada (e a volta interrompida de
+    quem abandona) sem 'lap_duration'; elas não são voltas completadas. Voltas sem tempo no
+    meio da sessão continuam na lista.
+    """
+    ultima_com_tempo = {}
+    for v in voltas or []:
+        d, n = _inteiro_f1(v.get('driver_number')), _inteiro_f1(v.get('lap_number'))
+        if d is not None and n is not None and v.get('lap_duration'):
+            ultima_com_tempo[d] = max(ultima_com_tempo.get(d, n), n)
+    saida = []
+    for v in voltas or []:
+        d, n = _inteiro_f1(v.get('driver_number')), _inteiro_f1(v.get('lap_number'))
+        if d in ultima_com_tempo and n is not None and n > ultima_com_tempo[d] and not v.get('lap_duration'):
+            continue
+        saida.append(v)
+    return saida
+
+
 def voltas_por_pneu_f1(stints, voltas=None, voltas_finais=None):
     """Uma linha por volta rodada, ligando cada volta ao pneu do trecho.
 
@@ -70,7 +91,7 @@ def voltas_por_pneu_f1(stints, voltas=None, voltas_finais=None):
     """
     voltas_finais = voltas_finais or {}
     registros, ultima_volta, ultimo_trecho = {}, {}, {}
-    for v in voltas or []:
+    for v in sem_voltas_finais_sem_tempo_f1(voltas):
         d, n = _inteiro_f1(v.get('driver_number')), _inteiro_f1(v.get('lap_number'))
         if d is not None and n is not None:
             registros[(d, n)] = v
@@ -323,7 +344,7 @@ def cores_graficos_f1(numeros, mapa):
 # ── voltas, setores e velocidades (laps) ──
 def resumo_voltas_f1(voltas, mapa):
     """Melhor volta, melhores setores, volta ideal e velocidades por piloto. 🟣 = melhor da sessão."""
-    df = pd.DataFrame(voltas or [])
+    df = pd.DataFrame(sem_voltas_finais_sem_tempo_f1(voltas))
     if df.empty or 'driver_number' not in df:
         return pd.DataFrame(), {}
     for c in ('lap_duration', 'duration_sector_1', 'duration_sector_2', 'duration_sector_3', 'i1_speed', 'i2_speed', 'st_speed'):
@@ -342,7 +363,9 @@ def resumo_voltas_f1(voltas, mapa):
                        'volta': int(melhor['lap_number']) if melhor is not None and pd.notna(melhor['lap_number']) else None,
                        's1': setores[0], 's2': setores[1], 's3': setores[2],
                        'ideal': sum(setores) if not any(pd.isna(s) for s in setores) else np.nan,
-                       'vmax': g['st_speed'].max(), 'i1': g['i1_speed'].max(), 'i2': g['i2_speed'].max(), 'voltas': len(g)})
+                       'vmax': g['st_speed'].max(), 'i1': g['i1_speed'].max(), 'i2': g['i2_speed'].max(),
+                       # última volta completada (e não a quantidade de registros: a fonte às vezes omite uma volta)
+                       'voltas': int(g['lap_number'].max()) if g['lap_number'].notna().any() else len(g)})
     t = pd.DataFrame(linhas).sort_values('tempo', na_position='last').reset_index(drop=True)
     recordes = {}
     for chave, usar_max in (('tempo', False), ('s1', False), ('s2', False), ('s3', False), ('vmax', True)):
@@ -392,7 +415,7 @@ def evolucao_voltas_f1(voltas, mapa, numeros, limite=LIMITE_VOLTA_LENTA_F1):
 
 
 def tabela_voltas_piloto_f1(voltas, numero):
-    df = pd.DataFrame(voltas or [])
+    df = pd.DataFrame(sem_voltas_finais_sem_tempo_f1(voltas))
     if df.empty or 'driver_number' not in df:
         return pd.DataFrame()
     df = df[pd.to_numeric(df['driver_number'], errors='coerce') == numero].copy()
