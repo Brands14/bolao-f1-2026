@@ -336,7 +336,7 @@ class InterfaceTest(unittest.TestCase):
 
     def abrir_mapa(self):
         self.ir_para('Classificação')
-        self.at.radio(key='painel_classificacao').set_value('Mais');self.run_ok()
+        self.at.radio(key='painel_classificacao').set_value('Estratégia');self.run_ok()
         self.at.radio(key='painel_classificacao_mais').set_value('Mapa de ultrapassagens');self.run_ok()
 
     def abrir_painel(self,painel):
@@ -413,6 +413,17 @@ class InterfaceTest(unittest.TestCase):
             self.assertEqual(set(dados), {'Data_Envio','GP','Tipo','Usuario','Equipe',*app.CAMPOS_PALPITE})
             self.assertEqual(dados['Usuario'],'Rodolfo Brandão')
             self.assertEqual(email.call_args.args[1],app.emails_autorizados['Rodolfo Brandão'])   # comprovante para o e-mail da entrada
+
+    def test_horarios_aparecem_antes_da_entrada(self):
+        for chave in ('participante','participante_email'):
+            del self.at.session_state[chave]
+        self.run_ok()
+        self.assertTrue(any('race-weekend' in m.value and 'HORÁRIOS DAS SESSÕES' in m.value for m in self.at.markdown))
+        self.assertTrue(any(b.label=='Entrar no bolão' for b in self.at.button))
+        self.assertFalse(any(r.key=='navegacao' for r in self.at.radio))
+        self.at.session_state['entrada_bloqueada_ate']=app.agora_brasilia()+app.timedelta(minutes=2)
+        self.run_ok()   # mesmo com a entrada bloqueada, os horários continuam visíveis
+        self.assertTrue(any('race-weekend' in m.value for m in self.at.markdown))
 
     def test_entrada_bloqueia_apos_tentativas_e_sair_volta_para_entrada(self):
         for chave in ('participante','participante_email'):
@@ -633,8 +644,8 @@ class InterfaceTest(unittest.TestCase):
             **dict.fromkeys(app.CAMPOS_PALPITE,''),'P1':'Max Verstappen','Pole':'Max Verstappen'} for t in app.SESSOES[:2]])
         self.run_ok()
         self.ir_para('Classificação')
-        self.assertEqual(self.at.radio(key='painel_classificacao').options,['Geral','Equipes','Título','Mais'])
-        self.at.radio(key='painel_classificacao').set_value('Mais');self.run_ok()
+        self.assertEqual(self.at.radio(key='painel_classificacao').options,['Geral','Equipes','Título','Estratégia'])
+        self.at.radio(key='painel_classificacao').set_value('Estratégia');self.run_ok()
         for extra in ['Raio-X do palpiteiro','Mapa de ultrapassagens','Evolução e calendário']:
             self.at.radio(key='painel_classificacao_mais').set_value(extra);self.run_ok()
         self.at.radio(key='painel_classificacao').set_value('Título');self.run_ok()

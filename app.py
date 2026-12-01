@@ -1852,7 +1852,14 @@ def sair_do_bolao():
 
 
 def tela_entrada():
-    hero('Bem-vindo ao bolão.', 'Entre com seu nome e o e-mail cadastrado. Seus palpites, sua posição e seus resultados ficam a um toque.', 'ENTRADA DO PALPITEIRO')
+    hero('Bem-vindo ao bolão.', 'Confira os horários do próximo GP. Para palpitar e ver seus resultados, entre com seu nome e o e-mail cadastrado.', 'ENTRADA DO PALPITEIRO')
+    # Os horários ficam visíveis antes da entrada: dá para só conferir a programação sem digitar nada.
+    try:
+        gabaritos, _ = ler_dados(ARQUIVO_GABARITOS)
+    except (OSError, ValueError, KeyError):
+        gabaritos = None
+    cartao_horarios_inicio(gabaritos)
+    st.markdown('#### Entrar no bolão')
     bloqueio = st.session_state.get('entrada_bloqueada_ate')
     if bloqueio and agora_brasilia() < bloqueio:
         st.warning(f'Muitas tentativas. Tente de novo depois das {bloqueio:%H:%M}.')
@@ -2519,7 +2526,7 @@ def visao_evolucao(analise):
 def tela_classificacoes():
     hero('O grid muda. A disputa também.', 'Seu lugar no campeonato, quem vem acelerando e os caminhos até a última bandeirada.', 'CENTRAL DOS PALPITEIROS')
     # As visões ficam no topo, antes de filtros e números: o palpiteiro escolhe o que quer ver sem rolar a tela.
-    painel = st.radio('Central de classificação',['Geral','Equipes','Título','Mais'],horizontal=True,key='painel_classificacao',label_visibility='collapsed')
+    painel = st.radio('Central de classificação',['Geral','Equipes','Título','Estratégia'],horizontal=True,key='painel_classificacao',label_visibility='collapsed')
     palpites,_ = ler_dados(ARQUIVO_DADOS)
     gabaritos,_ = ler_dados(ARQUIVO_GABARITOS)
     analise = analisar_temporada(palpites,gabaritos)
@@ -2530,8 +2537,8 @@ def tela_classificacoes():
     if painel=='Título':
         visao_titulo(analise,tabela_chances(analise))
         return
-    if painel=='Mais':
-        extra = st.radio('Mais análises',['Raio-X do palpiteiro','Mapa de ultrapassagens','Evolução e calendário'],horizontal=True,key='painel_classificacao_mais',label_visibility='collapsed')
+    if painel=='Estratégia':
+        extra = st.radio('Estratégia',['Raio-X do palpiteiro','Mapa de ultrapassagens','Evolução e calendário'],horizontal=True,key='painel_classificacao_mais',label_visibility='collapsed')
         if extra=='Raio-X do palpiteiro':
             raio_x_palpiteiro(analise,palpites)
         elif extra=='Mapa de ultrapassagens':
