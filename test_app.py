@@ -29,6 +29,7 @@ import f1_telas
 import lembretes
 import lembretes_telas
 import gabarito_openf1
+import simulador
 
 
 def setUpModule():
@@ -413,6 +414,28 @@ class InterfaceTest(unittest.TestCase):
             self.assertEqual(set(dados), {'Data_Envio','GP','Tipo','Usuario','Equipe',*app.CAMPOS_PALPITE})
             self.assertEqual(dados['Usuario'],'Rodolfo Brandão')
             self.assertEqual(email.call_args.args[1],app.emails_autorizados['Rodolfo Brandão'])   # comprovante para o e-mail da entrada
+
+    def test_simulador_usa_so_sessoes_apuradas_dos_rivais(self):
+        base=dict.fromkeys(app.CAMPOS_PALPITE,'')
+        self.gabaritos=pd.DataFrame([{'GP':'México','Tipo':'Corrida Principal',**base,'P1':'Max Verstappen','P2':'Lando Norris'},
+                                     {'GP':'México','Tipo':'Classificação Principal (Pole)',**base,'Pole':'Max Verstappen'}])
+        self.palpites=pd.DataFrame([
+            app._dados_palpite('Rodolfo Brandão','México','Corrida Principal',{**base,'P1':'Lando Norris'}),
+            app._dados_palpite('George Fleury','México','Corrida Principal',{**base,'P1':'Lando Norris','P2':'Max Verstappen'}),
+            app._dados_palpite('George Fleury','Brasil','Corrida Principal',{**base,'P1':'Rafael Câmara'}),   # sessão aberta: nunca aparece
+            app._dados_palpite('Rodolfo Brandão','Brasil','Corrida Principal',{**base,'P1':'Max Verstappen'})])
+        self.run_ok();self.ir_para('Classificação')
+        self.at.radio(key='painel_classificacao').set_value('Estratégia');self.run_ok()
+        self.assertEqual(self.at.radio(key='painel_classificacao_mais').value,'Simulador da corrida')
+        self.assertTrue(any('Quem ainda pode ser campeão' in m.value for m in self.at.markdown))
+        self.at.radio(key='sim_tipo_Brasil').set_value('Corrida Principal');self.run_ok()
+        self.at.selectbox(key='sim_rival_nome').select('George Fleury');self.run_ok()
+        textos=' '.join(c.value for c in self.at.caption)+' '+' '.join(m.value for m in self.at.markdown)
+        self.assertIn('1º colocado: Lando Norris',textos)               # costume vem da corrida apurada (México)
+        self.assertNotIn('Rafael Câmara',textos)                          # o palpite aberto do rival não vaza
+        self.assertIn('Inverteu 1º e 2º',textos)
+        # Resultado imaginado = o palpite do Rodolfo (Verstappen vence): ele faz 150, George (costume: Norris) faz 0.
+        self.assertTrue(any('Você +150 · George Fleury +0' in m.value for m in self.at.markdown))
 
     def test_horarios_aparecem_antes_da_entrada(self):
         for chave in ('participante','participante_email'):
@@ -2020,6 +2043,61 @@ class HomologacaoAutomaticaTest(unittest.TestCase):
         p1 = escolhidos['gabarito_Catar_Corrida Principal_openf1_P1']
         self.assertEqual(app.opcoes_pilotos('Kimi Antonelli', historico=True)[p1], 'Kimi Antonelli')
         self.assertTrue(any('Mais ultrapassagens' in c.args[0] for c in st.warning.call_args_list))
+
+
+class SimuladorTest(unittest.TestCase):
+    """Simulador da corrida (simulador.py): perfil, palpite de costume e acertos mínimos, sem Streamlit."""
+    ORDEM = ['Japão','Miami','Canadá','Mônaco','Brasil']
+
+    def linha(self, nome, gp, **campos):
+        return {'Usuario': nome, 'GP': gp, 'Tipo': 'Corrida Principal', **dict.fromkeys(app.CAMPOS_PALPITE, ''), **campos}
+
+    def test_palpite_tipico_mais_frequente_sem_repetir_e_recente_no_empate(self):
+        historico = [('Japão', {'P1': 'Max Verstappen', 'P2': 'Lando Norris'}, {}),
+                     ('Miami', {'P1': 'Max Verstappen', 'P2': 'Max Verstappen'}, {}),
+                     ('Canadá', {'P1': 'Lando Norris', 'P2': 'Oscar Piastri', 'VoltaRapida': 'Lando Norris'}, {})]
+        tipico = simulador.palpite_tipico(historico, ['P1', 'P2', 'VoltaRapida'])
+        self.assertEqual(tipico['P1'], 'Max Verstappen')                 # 2 de 3
+        self.assertEqual(tipico['P2'], 'Oscar Piastri')                  # Verstappen já usado; Norris e Piastri 1x cada: o mais recente
+        self.assertEqual(tipico['VoltaRapida'], 'Lando Norris')          # especial pode repetir piloto das posições
+        self.assertEqual(simulador.palpite_tipico([], ['P1']), {'P1': ''})
+
+    def test_historico_so_usa_sessoes_homologadas(self):
+        palpites = pd.DataFrame([self.linha('Ana', 'Miami', P1='Max Verstappen'), self.linha('Ana', 'Brasil', P1='Rafael Câmara'),
+                                 self.linha('Ana', 'Japão', P1='Lando Norris'), self.linha('Beto', 'Miami', P1='George Russell')])
+        gabaritos = pd.DataFrame([self.linha('-', 'Miami', P1='Max Verstappen'), self.linha('-', 'Japão', P1='Lando Norris')]).drop(columns='Usuario')
+        historico = simulador.historico_apurado(palpites, gabaritos, 'Ana', 'Corrida Principal', self.ORDEM)
+        self.assertEqual([gp for gp, _, _ in historico], ['Japão', 'Miami'])   # Brasil (aberta, sem gabarito) fica de fora
+        self.assertEqual(len(simulador.historico_apurado(palpites, gabaritos, 'Ana', 'Corrida Principal', self.ORDEM, ultimos=1)), 1)
+        self.assertEqual(simulador.historico_apurado(pd.DataFrame(), gabaritos, 'Ana', 'Corrida Principal', self.ORDEM), [])
+
+    def test_perfil_mostra_inversoes_e_podio_fora_de_ordem(self):
+        real = {'P1': 'Max Verstappen', 'P2': 'Lando Norris', 'P3': 'Oscar Piastri'}
+        historico = [('Japão', {'P1': 'Lando Norris', 'P2': 'Max Verstappen', 'P3': 'Oscar Piastri'}, real),    # inverteu 1º e 2º
+                     ('Miami', {'P1': 'Max Verstappen', 'P2': 'Lando Norris', 'P3': 'Oscar Piastri'}, real),    # pódio exato
+                     ('Canadá', {'P1': 'George Russell', 'P2': 'Max Verstappen', 'P3': 'Lando Norris'}, real)]  # vencedor real em 2º
+        p = simulador.perfil_corrida(historico)
+        self.assertEqual((p['corridas'], p['acerto_vencedor'], p['inverteu_1_e_2'], p['vencedor_real_em_2']), (3, 1, 1, 2))
+        self.assertEqual((p['podio_exato'], p['podio_fora_de_ordem']), (1, 1))
+        self.assertEqual(p['favoritos_vitoria'][0], ('Lando Norris', 1))
+        self.assertAlmostEqual(p['quase_acertos_por_corrida'], (2 + 0 + 2) / 3)
+        pole = simulador.perfil_pole([('Japão', {'Pole': 'Max Verstappen'}, {'Pole': 'Max Verstappen'}), ('Miami', {'Pole': 'Max Verstappen'}, {'Pole': 'Lando Norris'})])
+        self.assertEqual((pole['acertos'], pole['favoritos']), (1, [('Max Verstappen', 2)]))
+
+    def test_acertos_minimos_e_texto(self):
+        itens = app._itens_em_jogo(['Classificação Principal (Pole)', 'Corrida Principal'])
+        self.assertEqual(simulador.acertos_minimos(190, itens), [('1º abandono', 200)])
+        self.assertEqual([r for r, _ in simulador.acertos_minimos(400, itens)], ['1º abandono', '1º colocado', '2º colocado'])
+        self.assertEqual(simulador.acertos_minimos(0, itens), [])
+        self.assertIsNone(simulador.acertos_minimos(10**6, itens))
+        self.assertEqual(app.texto_acertos(190, ['Corrida Principal']), '1º abandono (1 acerto)')
+        self.assertIn('nem acertando tudo', app.texto_acertos(10**6, ['Corrida Principal']))
+
+    def test_pontos_no_cenario_segue_o_regulamento(self):
+        resultado = {**dict.fromkeys(app.CAMPOS_PALPITE, ''), 'P1': 'Max Verstappen', 'PrimeiroAbandono': 'Lance Stroll'}
+        palpite = {**dict.fromkeys(app.CAMPOS_PALPITE, ''), 'P1': 'Max Verstappen', 'PrimeiroAbandono': 'Lance Stroll'}
+        self.assertEqual(simulador.pontos_no_cenario(palpite, resultado, 'Corrida Principal', app.calcular_pontos_sessao), 350)
+        self.assertEqual(simulador.pontos_no_cenario(palpite, dict.fromkeys(app.CAMPOS_PALPITE, ''), 'Corrida Principal', app.calcular_pontos_sessao), 0)
 
 
 class EstatisticasTest(unittest.TestCase):
