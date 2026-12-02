@@ -360,7 +360,8 @@ class InterfaceTest(unittest.TestCase):
     def test_telas_e_grid_isolado(self):
         self.run_ok()
         self.ir_para('Palpitar')
-        self.at.selectbox(key='envio_gp').select('Brasil');self.run_ok()
+        self.assertEqual(self.at.session_state['envio_gp'],'Brasil')
+        self.assertFalse(any(x.key=='envio_gp' for x in self.at.selectbox))   # GP fixo, sem escolha
         self.at.selectbox(key='envio_tipo').select('Corrida Principal');self.run_ok()
         p1=next(x for x in self.at.selectbox if x.label=='1º colocado')
         self.assertEqual(p1.value,'Max Verstappen')
@@ -480,7 +481,7 @@ class InterfaceTest(unittest.TestCase):
         # O botão leva direto à sessão que falta palpitar.
         self.at.button(key='inicio_palpitar').click();self.run_ok()
         self.assertEqual(self.at.radio(key='navegacao').value,'Palpitar')
-        self.assertEqual((self.at.selectbox(key='envio_gp').value,self.at.selectbox(key='envio_tipo').value),('Brasil','Corrida Principal'))
+        self.assertEqual((self.at.session_state['envio_gp'],self.at.selectbox(key='envio_tipo').value),('Brasil','Corrida Principal'))
 
     def test_meus_palpites_mostra_so_os_do_participante_sem_pedir_email(self):
         self.palpites=pd.concat([self.palpites,pd.DataFrame([app._dados_palpite('George Fleury','Brasil','Corrida Principal',{**dict.fromkeys(app.CAMPOS_PALPITE,''),'P1':'Lando Norris'})])],ignore_index=True)
@@ -603,18 +604,18 @@ class InterfaceTest(unittest.TestCase):
         self.gabaritos=pd.DataFrame([{'GP':'Brasil','Tipo':'Classificação Principal (Pole)','Pole':'Lewis Hamilton'}])
         with patch.object(app,'agora_brasilia',return_value=app.fuso_br.localize(app.datetime(2026,11,4,12))):
             self.run_ok();self.ir_para('Palpitar')
-            self.assertEqual(self.at.selectbox(key='envio_gp').value,'Brasil')
+            self.assertEqual(self.at.session_state['envio_gp'],'Brasil')
             self.assertEqual(self.at.selectbox(key='envio_tipo').value,'Corrida Principal')
             self.assertTrue(any('Gravar meu palpite' in b.label for b in self.at.button))
 
     def test_gp_homologado_sai_da_lista_e_proximo_aparece(self):
         with patch.object(app,'agora_brasilia',return_value=app.fuso_br.localize(app.datetime(2026,11,4,12))):
             self.run_ok();self.ir_para('Palpitar')
-            self.assertEqual(self.at.selectbox(key='envio_gp').value,'Brasil')
+            self.assertEqual(self.at.session_state['envio_gp'],'Brasil')
             self.gabaritos=pd.DataFrame([{'GP':'Brasil','Tipo':'Corrida Principal','P1':'Max Verstappen'}])
             self.run_ok()
-            self.assertNotIn('Brasil',self.at.selectbox(key='envio_gp').options)
-            self.assertEqual(self.at.selectbox(key='envio_gp').value,'Las Vegas')
+            self.assertEqual(self.at.session_state['envio_gp'],'Las Vegas')
+            self.assertTrue(any('GP de Las Vegas' in m.value for m in self.at.markdown if 'gp-fixo' in m.value))
             self.ir_para('Início')   # o cartão da próxima corrida agora fica na tela de Início
             cartao=next(m.value for m in self.at.markdown if '<section class="race-weekend"' in m.value)
             self.assertIn('GP de Las Vegas',cartao)
@@ -1859,11 +1860,16 @@ class GabaritoOpenF1Test(unittest.TestCase):
         # Quem abandonou não conta, mesmo tendo largado lá atrás (Stroll, 20º).
         ganhos = gabarito_openf1.mais_posicoes_ganhas(self.resultado, self.grid)
         self.assertEqual(ganhos[0], (9, 44)); self.assertNotIn(18, [n for _, n in ganhos])
-        # Empate no maior ganho: fica para o organizador.
+        # Empate no maior ganho: vale quem terminou à frente (Hamilton P9 x Leclerc P10, ambos +9).
         empate = self.grid + [{'driver_number': 16, 'position': 19}]          # Leclerc: 19º → 10º, também +9
-        valores, pendencias, _ = self.corrida(grid=[g for g in empate if not (g['driver_number'] == 16 and g['position'] == 7)])
-        self.assertEqual(valores['MaisUltrapassagens'], '')
-        self.assertTrue(any('empate entre HAM, LEC' in p and '+9' in p for p in pendencias))
+        valores, pendencias, avisos = self.corrida(grid=[g for g in empate if not (g['driver_number'] == 16 and g['position'] == 7)])
+        self.assertEqual(valores['MaisUltrapassagens'], 'Lewis Hamilton')
+        self.assertTrue(any('empate entre' in a and 'HAM (P9)' in a for a in avisos))
+        self.assertFalse(any('Mais ultrapassagens' in p for p in pendencias))
+        # A ordem de chegada decide, não a ordem em que vieram da fonte.
+        valores, _, _ = self.corrida(resultado=list(reversed(self.resultado)),
+                                     grid=[g for g in empate if not (g['driver_number'] == 16 and g['position'] == 7)])
+        self.assertEqual(valores['MaisUltrapassagens'], 'Lewis Hamilton')
         # Sem grid publicado ou ninguém ganhando posições: manual.
         valores, pendencias, _ = self.corrida(grid=[])
         self.assertEqual(valores['MaisUltrapassagens'], ''); self.assertTrue(any('grid de largada' in p for p in pendencias))

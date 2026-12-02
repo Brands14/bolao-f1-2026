@@ -1349,6 +1349,10 @@ button[kind="primary"], button[data-testid="stBaseButton-primaryFormSubmit"], bu
 .open-row span {flex:none; font-size:12px; font-weight:700; padding:6px 10px; border-radius:999px;}
 .open-todo span {background:#3a2a10; color:#ffd29a;}
 .open-done span {background:#12352a; color:#9fe3c4;}
+.open-closed span {background:#2a2f3a; color:#c7d0de;}
+.gp-fixo {background:linear-gradient(135deg,#1b2740,#141f33); border:1px solid #26364f; border-left:4px solid #d42f27; border-radius:14px; padding:12px 16px; margin:4px 0 12px;}
+.gp-fixo small {display:block; font-size:11px; font-weight:800; letter-spacing:.16em; color:#ff8f88;}
+.gp-fixo strong {font-family:'Titillium Web',Inter,sans-serif; font-size:22px;}
 .ranking-me {outline:1px solid #ff8f88; border-radius:14px;}
 .result-grid {display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; margin:6px 0 10px;}
 .result-grid>div {background:#141f33; border:1px solid #26364f; border-radius:12px; padding:10px 12px;}
@@ -1797,12 +1801,15 @@ def _validar_gravacao_palpite(dados):
         raise PalpiteBloqueadoError(estado['motivo'])
 
 
+def gp_do_fim_de_semana(gps):
+    # O GP é fixo: o primeiro do calendário com sessão aberta. O seguinte só aparece quando este fecha.
+    return gps[0]
+
+
 def seletor_etapa_palpite(gps,gabaritos):
-    if st.session_state.get('envio_gp') not in gps:
-        st.session_state.pop('envio_gp',None)
-    c1,c2 = st.columns(2)
-    with c1:
-        gp = st.selectbox('Grande Prêmio',gps,key='envio_gp')
+    gp = gp_do_fim_de_semana(gps)
+    st.session_state['envio_gp'] = gp
+    st.markdown(f'<div class="gp-fixo"><small>GRANDE PRÊMIO DO FIM DE SEMANA</small><strong>GP de {escape(gp)}</strong></div>',unsafe_allow_html=True)
     tipos = sessoes_disponiveis(gp)
     if st.session_state.get('envio_tipo') not in tipos:
         st.session_state.pop('envio_tipo',None)
@@ -1810,22 +1817,25 @@ def seletor_etapa_palpite(gps,gabaritos):
     if 'envio_tipo' not in st.session_state:
         st.session_state['envio_tipo'] = abertas[0] if abertas else tipos[0]
     # Índice padrão estável: o Streamlit antigo não recria o seletor quando o relógio muda.
-    with c2:
-        tipo = st.selectbox('Sessão',tipos,key='envio_tipo')
+    tipo = st.selectbox('Em qual sessão você vai palpitar?',tipos,key='envio_tipo')
     return gp,tipo
 
 
 def quadro_prazos_palpite(gp,gabaritos):
-    linhas = []
+    # Lista em cartões (e não tabela): no celular o horário de fechamento, o dado mais importante, não pode ser cortado.
     agora = agora_brasilia()
+    dias = ('seg','ter','qua','qui','sex','sáb','dom')
+    linhas = []
     for tipo in sessoes_disponiveis(gp):
         estado = estado_prazo_palpite(gp,tipo,gabaritos,agora)
-        linhas.append({'Sessão':tipo,
-                       'Início (Brasília)':estado['inicio'].strftime('%d/%m %H:%M') if estado['inicio'] else '—',
-                       'Fechamento (Brasília)':estado['limite'].strftime('%d/%m %H:%M:%S') if estado['limite'] else '—',
-                       'Situação':'🟢 Aberta' if estado['aberto'] else '🔒 Encerrada'})
-    st.dataframe(pd.DataFrame(linhas),use_container_width=True,hide_index=True)
-    st.caption(f'🔒 Tranca de segurança: o prazo é validado pelo servidor ao gravar, inclusive em uma página aberta antes do fechamento. Horário de referência: {agora:%d/%m/%Y %H:%M:%S} (Brasília). Agenda conferida em {AGENDA_F1_CONFERIDA_EM}.')
+        limite = estado['limite']
+        fecha = f'Fecha {dias[limite.weekday()]} {limite:%d/%m} às {limite:%H:%M}' if limite else 'Sem horário cadastrado'
+        inicio = f' · sessão às {estado["inicio"]:%H:%M}' if estado['inicio'] else ''
+        situacao = 'Aberta' if estado['aberto'] else 'Encerrada'
+        linhas.append(f'<div class="open-row {"open-done" if estado["aberto"] else "open-closed"}"><div><strong>{escape(tipo)}</strong>'
+                      f'<small>{escape(fecha)}{escape(inicio)}</small></div><span>{situacao}</span></div>')
+    st.markdown(f'<section class="open-card" aria-label="Prazos do GP"><div class="open-title">PRAZOS · HORÁRIO DE BRASÍLIA</div>{"".join(linhas)}</section>',unsafe_allow_html=True)
+    st.caption(f'🔒 O prazo é conferido no servidor na hora de gravar. Referência: {agora:%d/%m %H:%M:%S}.')
 
 
 def ativar_relogio_prazos():
@@ -1987,14 +1997,14 @@ def tela_inicio(nome):
 
 
 def tela_enviar(usuario):
-    hero('O próximo pódio começa aqui.', 'Escolha sua etapa, monte o grid e coloque seu conhecimento de Fórmula 1 na disputa.')
+    hero('O próximo pódio começa aqui.', 'Escolha a sessão, monte o grid e coloque seu conhecimento de Fórmula 1 na disputa.')
     gabaritos,_ = ler_dados(ARQUIVO_GABARITOS)
     st.caption(f'{usuario} · {EQUIPE_POR_USUARIO.get(usuario,"Sem Equipe")}')
     gps = gps_disponiveis_palpite(gabaritos)
     if not gps:
         st.info('Nenhuma sessão com prazo aberto na agenda cadastrada. Acompanhe Meus Palpites e a classificação.')
         return
-    secao('01 / ETAPA','Escolha sua disputa')
+    secao('01 / ETAPA','Escolha a sessão')
     gp,tipo = seletor_etapa_palpite(gps,gabaritos)
     quadro_prazos_palpite(gp,gabaritos)
     try:
@@ -2004,7 +2014,7 @@ def tela_enviar(usuario):
     estado = estado_prazo_palpite(gp,tipo,gabaritos)
     if not estado['aberto']:
         st.warning('🔒 '+estado['motivo'])
-        st.info('Escolha outra sessão ou etapa com prazo aberto. Seus palpites anteriores continuam em Meus Palpites.')
+        st.info('Escolha outra sessão com prazo aberto. Seus palpites anteriores continuam em Meus Palpites.')
         return
     st.info('🔒 '+estado['motivo'])
     df,_ = ler_dados(ARQUIVO_DADOS)
