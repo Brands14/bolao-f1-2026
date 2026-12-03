@@ -29,6 +29,7 @@ import f1_telas
 import lembretes
 import lembretes_telas
 import gabarito_openf1
+import resultados_grupo
 import simulador
 
 
@@ -567,6 +568,24 @@ class InterfaceTest(unittest.TestCase):
             self.assertEqual(salvar.call_count,2)
             corrida=salvar.call_args_list[1].args[0]
             self.assertEqual((corrida['P1'],corrida['P2'],corrida['VoltaRapida']),('Max Verstappen','Lando Norris','Lando Norris'))
+
+    def test_admin_resultados_no_whatsapp(self):
+        base=dict.fromkeys(app.CAMPOS_PALPITE,'')
+        self.gabaritos=pd.DataFrame([{'GP':'Brasil','Tipo':'Corrida Principal',**base,'P1':'Max Verstappen'}])
+        self.run_ok();self.at.radio(key='navegacao').set_value('Administrador');self.run_ok()
+        self.at.text_input[0].set_value(app.SENHA_ADMIN_LEGADA);self.run_ok()
+        self.abrir_painel('Resultados no WhatsApp')
+        self.assertEqual(self.at.selectbox(key='wa_resultado_gp').value,'Brasil')
+        textos=[c.value for c in self.at.code]
+        self.assertEqual(len(textos),3)
+        self.assertIn('🇧🇷 GP DO BRASIL',textos[0]); self.assertIn('*Rodolfo Brandão* — 150 pts',textos[0])
+        self.assertIn('CLASSIFICAÇÃO GERAL',textos[1]); self.assertIn('CLASSIFICAÇÃO DE EQUIPES',textos[2])
+        self.assertTrue(any('ainda tem sessão sem gabarito' in w.value for w in self.at.warning))   # pole do Brasil não homologada
+        botoes=self.at.get('link_button')
+        self.assertEqual(len(botoes),3)
+        self.assertTrue(all(b.proto.url.startswith('https://wa.me/?text=') for b in botoes))
+        self.assertEqual(len(self.at.get('image')),1)                                  # prévia do pódio
+        self.assertTrue(any(b.proto.label=='⬇️ Baixar a imagem' for b in self.at.get('download_button')))
 
     def test_participante_pelo_email_exige_um_unico_dono(self):
         email=app.emails_autorizados['Rodolfo Brandão']
@@ -2109,6 +2128,60 @@ class HomologacaoAutomaticaTest(unittest.TestCase):
         p1 = escolhidos['gabarito_Catar_Corrida Principal_openf1_P1']
         self.assertEqual(app.opcoes_pilotos('Kimi Antonelli', historico=True)[p1], 'Kimi Antonelli')
         self.assertTrue(any('Mais ultrapassagens' in c.args[0] for c in st.warning.call_args_list))
+
+
+class ResultadosGrupoTest(unittest.TestCase):
+    """Textos e pódio do GP para o grupo (resultados_grupo.py), sem Streamlit."""
+    EQUIPES = {'Ana':'Equipe A','Bia':'Equipe A','Caio':'Equipe B','Duda':'Equipe B','Eva':'Equipe C'}
+
+    def setUp(self):
+        # Japão já apurado; no Canadá a Duda passa todo mundo e a Eva não palpitou.
+        self.matriz = pd.DataFrame({'Ana':[300,100],'Bia':[200,250],'Caio':[100,250],'Duda':[50,400],'Eva':[10,0]},
+                                   index=['Japão','Canadá'],dtype=float)
+        self.palpites = pd.DataFrame([{'GP':gp,'Usuario':u} for gp in ('Japão','Canadá') for u in self.EQUIPES if not (gp=='Canadá' and u=='Eva')])
+
+    def test_resultado_do_gp_so_com_quem_palpitou_e_empate_dividindo_posicao(self):
+        linhas = resultados_grupo.resultado_do_gp(self.matriz, self.palpites, 'Canadá', self.EQUIPES)
+        self.assertEqual([(r['Usuario'],r['Pontos'],r['Posição']) for r in linhas],
+                         [('Duda',400,1),('Bia',250,2),('Caio',250,2),('Ana',100,4)])
+        texto = resultados_grupo.texto_resultado_gp('Canadá', linhas, rodada=5, total_rodadas=23)
+        self.assertIn('🇨🇦 GP DO CANADÁ',texto); self.assertIn('Rodada 5 de 23',texto)
+        self.assertIn('🥇 *Duda* — 400 pts',texto); self.assertIn('🥈 *Bia* — 250 pts',texto); self.assertIn('🥈 *Caio*',texto)
+        self.assertIn('4º *Ana* — 100 pts',texto); self.assertNotIn('Eva',texto)
+
+    def test_classificacao_ate_o_gp_com_variacao_e_quem_mais_subiu(self):
+        geral = resultados_grupo.classificacao_ate(self.matriz, 'Canadá', list(self.EQUIPES))
+        self.assertEqual([(r['Usuario'],r['Pontos'],r['Variação']) for r in geral],
+                         [('Bia',450,1),('Duda',450,3),('Ana',400,-2),('Caio',350,-1),('Eva',10,0)])
+        self.assertEqual([r['Posição'] for r in geral],[1,1,3,4,5])
+        self.assertEqual([r['Usuario'] for r in resultados_grupo.quem_mais_subiu(geral)],['Duda','Bia'])
+        texto = resultados_grupo.texto_classificacao_geral('Canadá', geral, rodada=5)
+        self.assertIn('🥇 *Duda* — 450 pts 🔼3',texto); self.assertIn('🥉 *Ana* — 400 pts 🔻2',texto)
+        self.assertIn('1. Duda — +3 posições',texto); self.assertIn('2. Bia — +1 posição',texto)
+        # Um GP antigo soma só até ele, sem os pontos dos seguintes.
+        japao = resultados_grupo.classificacao_ate(self.matriz, 'Japão', list(self.EQUIPES))
+        self.assertEqual(japao[0]['Usuario'],'Ana'); self.assertEqual(japao[0]['Pontos'],300); self.assertEqual(japao[0]['Variação'],0)
+
+    def test_classificacao_de_equipes_soma_os_membros(self):
+        geral = resultados_grupo.classificacao_ate(self.matriz, 'Canadá', list(self.EQUIPES))
+        equipes = resultados_grupo.classificacao_equipes(geral, self.EQUIPES)
+        self.assertEqual([(e['Equipe'],e['Pontos']) for e in equipes],[('Equipe A',850),('Equipe B',800),('Equipe C',10)])
+        self.assertEqual([m['Usuario'] for m in equipes[0]['Membros']],['Bia','Ana'])
+        texto = resultados_grupo.texto_classificacao_equipes('Canadá', equipes)
+        self.assertIn('🥇 *Equipe A* — 850 pts\n      • Bia — 450 pts\n      • Ana — 400 pts',texto)
+        self.assertIn('Total de equipes: 3',texto)
+
+    def test_imagem_do_podio_com_e_sem_foto(self):
+        from PIL import Image
+        foto = io.BytesIO(); Image.new('RGB',(50,80),(200,50,50)).save(foto,'PNG')
+        linhas = resultados_grupo.resultado_do_gp(self.matriz, self.palpites, 'Canadá', self.EQUIPES)
+        pedidos = []
+        def fotos(nome):
+            pedidos.append(nome); return foto.getvalue() if nome=='Duda' else (b'nao e imagem' if nome=='Bia' else None)
+        png = resultados_grupo.imagem_podio('Canadá', linhas, fotos, 5, 23, [], {'Usuario':'Duda','Pontos':450})
+        imagem = Image.open(io.BytesIO(png))
+        self.assertEqual((imagem.format,imagem.size),('PNG',(1080,1350)))
+        self.assertEqual(pedidos,['Duda','Bia','Caio'])   # só os três do pódio; foto inválida vira iniciais
 
 
 class SimuladorTest(unittest.TestCase):

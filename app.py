@@ -25,6 +25,7 @@ from f1_telas import SECOES_SESSAO_F1, cabecalho_gp_f1, tela_secao_f1
 from lembretes_telas import admin_lembretes, admin_lembretes_whatsapp
 
 import gabarito_openf1
+import resultados_grupo
 import simulador
 
 import lembretes
@@ -3298,10 +3299,106 @@ def admin_excluir():
                 st.rerun()
 
 
+@st.cache_data(ttl=3600, max_entries=64, show_spinner=False)
+def _foto_bytes(nome):
+    """Bytes da foto do palpiteiro para a imagem do pódio; sem foto (ou sem rede) volta None e entram as iniciais."""
+    fonte = foto_participante(nome)
+    try:
+        if fonte.startswith('data:image'):
+            return base64.b64decode(fonte.split(',', 1)[1])
+        if fonte.startswith(('https://', 'http://')):
+            pedido = urllib.request.Request(fonte, headers={'User-Agent': 'Mozilla/5.0 BolaoF1'})
+            with urllib.request.urlopen(pedido, timeout=6) as resposta:
+                return resposta.read(MAX_UPLOAD_FOTO)
+    except (OSError, ValueError, urllib.error.URLError):
+        logger.info('Foto indisponível para o pódio: %s', nome)
+    return None
+
+
+def _data_da_corrida(gp):
+    evento = next((e for e in AGENDA_F1_2026 if e['GP'] == gp), None)
+    corrida = dict(evento['Sessoes']).get('Corrida') if evento else None
+    return datetime.fromisoformat(corrida).astimezone(fuso_br) if corrida else None
+
+
+def botao_compartilhar_imagem(png, nome_arquivo, legenda):
+    """No celular abre o menu de compartilhar (WhatsApp → grupo) com a imagem e a legenda; no computador, baixa a imagem."""
+    import streamlit.components.v1 as componentes
+    dados = base64.b64encode(png).decode()
+    componentes.html(f'''
+<button id="b" style="width:100%;min-height:48px;border:0;border-radius:12px;background:#1fa855;color:#fff;font:700 15px sans-serif;cursor:pointer">
+📲 Compartilhar a imagem no WhatsApp</button>
+<div id="m" style="color:#a9b4c6;font:12px sans-serif;margin-top:6px"></div>
+<script>
+const legenda = {json.dumps(legenda)};
+document.getElementById('b').onclick = async () => {{
+  const blob = await (await fetch('data:image/png;base64,{dados}')).blob();
+  const arquivo = new File([blob], {json.dumps(nome_arquivo)}, {{type: 'image/png'}});
+  // O quadro do Streamlit não tem permissão de compartilhar; a página principal (mesma origem) tem.
+  for (const nav of [window.parent && window.parent.navigator, navigator]) {{
+    try {{
+      if (nav && nav.canShare && nav.canShare({{files: [arquivo]}})) {{ await nav.share({{files: [arquivo], text: legenda}}); return; }}
+    }} catch (e) {{ if (e.name === 'AbortError') return; }}
+  }}
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = {json.dumps(nome_arquivo)}; a.click();
+  document.getElementById('m').textContent = 'Este aparelho não compartilha direto: a imagem foi baixada. Anexe no grupo pelo clipe 📎.';
+}};
+</script>''', height=80)
+
+
+def admin_resultados_whatsapp():
+    st.subheader('Resultados do GP para o grupo')
+    st.caption('Depois de homologar o GP: três textos prontos (resultado do GP, classificação geral e equipes) e a imagem do pódio. '
+               'Cada botão abre o WhatsApp com o texto; escolha o grupo e envie.')
+    try:
+        palpites, _ = ler_dados(ARQUIVO_DADOS)
+        gabaritos, _ = ler_dados(ARQUIVO_GABARITOS)
+        analise = analisar_temporada(palpites, gabaritos)
+        matriz = analise['matriz']
+        gps = list(matriz.index)
+        if not gps:
+            st.info('Nenhum GP homologado ainda.')
+            return
+        gp = st.selectbox('GP', list(reversed(gps)), key='wa_resultado_gp')
+        situacao = analise['calendario'].loc[analise['calendario']['GP'] == gp]
+        if not situacao.empty and situacao.iloc[0]['Status'] != 'Concluído':
+            st.warning('Este GP ainda tem sessão sem gabarito: ' + ', '.join(situacao.iloc[0]['Pendentes']) + '. Os textos saem com a pontuação parcial.')
+        agora = agora_brasilia()
+        rodada = lista_gps.index(gp) + 1 if gp in lista_gps else None
+        linhas = resultados_grupo.resultado_do_gp(matriz, palpites, gp, EQUIPE_POR_USUARIO)
+        geral = resultados_grupo.classificacao_ate(matriz, gp, participantes)
+        equipes = resultados_grupo.classificacao_equipes(geral, EQUIPE_POR_USUARIO)
+        textos = [('1. Resultado do GP', resultados_grupo.texto_resultado_gp(gp, linhas, _data_da_corrida(gp), agora, rodada, len(lista_gps))),
+                  ('2. Classificação geral', resultados_grupo.texto_classificacao_geral(gp, geral, agora, rodada)),
+                  ('3. Classificação de equipes', resultados_grupo.texto_classificacao_equipes(gp, equipes, agora))]
+        for i, (titulo, texto) in enumerate(textos):
+            st.markdown(f'**{titulo}**')
+            st.link_button('📲 Abrir no WhatsApp e escolher o grupo', lembretes.link_whatsapp_texto(texto),
+                           use_container_width=True, type='primary' if i == 0 else 'secondary')
+            with st.expander('Ver / copiar o texto'):
+                st.code(texto, language=None)
+        st.markdown('**4. Imagem do pódio**')
+        if not linhas:
+            st.info('Sem pontuação neste GP para montar o pódio.')
+            return
+        with st.spinner('Montando a imagem do pódio…'):
+            png = resultados_grupo.imagem_podio(gp, linhas, _foto_bytes, rodada, len(lista_gps),
+                                                resultados_grupo.quem_mais_subiu(geral), geral[0] if geral else None)
+        st.image(png, use_container_width=True)
+        nome_arquivo = f'podio_{gp}.png'.replace(' ', '_')
+        botao_compartilhar_imagem(png, nome_arquivo, textos[0][1])
+        st.download_button('⬇️ Baixar a imagem', png, file_name=nome_arquivo, mime='image/png', use_container_width=True)
+        st.caption('No celular, o botão verde abre o menu de compartilhar: escolha WhatsApp e o grupo; o resultado do GP vai junto como legenda. '
+                   'No computador, baixe a imagem e anexe no grupo pelo clipe.')
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+        logger.exception('Falha ao montar os resultados para o grupo')
+        st.error('Não foi possível montar os resultados. Confira os dados e tente novamente.')
+
+
 GRUPOS_ADMIN = {
     'Resultados': ['Homologar resultado', 'Gabaritos salvos'],
     'Palpites': ['Auditoria e edição', 'Histórico', 'Excluir registro'],
-    'Avisos': ['E-mails de apuração', 'Lembretes de palpites', 'Lembretes WhatsApp'],
+    'Avisos': ['Resultados no WhatsApp', 'Lembretes WhatsApp', 'E-mails de apuração', 'Lembretes de palpites'],
     'Aparência': ['Gerenciar fotos'],
 }
 
@@ -3321,7 +3418,7 @@ def tela_admin():
     painel = st.radio('Painel',GRUPOS_ADMIN[area],horizontal=True,key=f'admin_painel_{area}',label_visibility='collapsed')
     {'Auditoria e edição':admin_auditoria,'Histórico':admin_historico,
      'Homologar resultado':admin_gabarito,'Gabaritos salvos':admin_gabaritos_salvos,
-     'Excluir registro':admin_excluir,'E-mails de apuração':admin_emails_apuracao,'Lembretes de palpites':admin_lembretes,'Lembretes WhatsApp':admin_lembretes_whatsapp,'Gerenciar fotos':admin_fotos}[painel]()
+     'Excluir registro':admin_excluir,'E-mails de apuração':admin_emails_apuracao,'Lembretes de palpites':admin_lembretes,'Lembretes WhatsApp':admin_lembretes_whatsapp,'Resultados no WhatsApp':admin_resultados_whatsapp,'Gerenciar fotos':admin_fotos}[painel]()
 
 
 # ── Central pública de Fórmula 1: independente dos palpites do bolão ──
