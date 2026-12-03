@@ -1353,6 +1353,17 @@ button[kind="primary"], button[data-testid="stBaseButton-primaryFormSubmit"], bu
 .gp-fixo {background:linear-gradient(135deg,#1b2740,#141f33); border:1px solid #26364f; border-left:4px solid #d42f27; border-radius:14px; padding:12px 16px; margin:4px 0 12px;}
 .gp-fixo small {display:block; font-size:11px; font-weight:800; letter-spacing:.16em; color:#ff8f88;}
 .gp-fixo strong {font-family:'Titillium Web',Inter,sans-serif; font-size:22px;}
+.palpite-head {display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:6px;}
+.palpite-head strong {display:block; font-family:'Titillium Web',Inter,sans-serif; font-size:19px;}
+.palpite-head small {color:#a9b4c6; font-size:12.5px;}
+.palpite-head span {flex:none; font-size:12px; font-weight:700; padding:5px 10px; border-radius:999px;}
+.palpite-aberta {background:#12352a; color:#9fe3c4;}
+.palpite-fechada {background:#2a2f3a; color:#c7d0de;}
+.palpite-bonus {display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:4px 0 10px;}
+.palpite-bonus span {background:#1d2a42; border:1px solid #2b3c5a; color:#dfe6f1; font-size:11.5px; padding:4px 9px; border-radius:6px;}
+.palpite-bonus em {color:#8d99ad; font-size:11px; font-style:normal;}
+.palpite-sub {font-size:11px; font-weight:800; letter-spacing:.14em; color:#8d99ad; margin:10px 0 2px; padding-top:10px; border-top:1px solid #22314a;}
+[data-testid="stSelectbox"] label p {font-size:12.5px;}
 .ranking-me {outline:1px solid #ff8f88; border-radius:14px;}
 .result-grid {display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; margin:6px 0 10px;}
 .result-grid>div {background:#141f33; border:1px solid #26364f; border-radius:12px; padding:10px 12px;}
@@ -1583,12 +1594,12 @@ def rotulo_piloto(nome):
     return nome + ' · ' + equipe if equipe else nome
 
 
-def selecionar_piloto(campo,existente,contexto):
+def selecionar_piloto(campo,existente,contexto,rotulo=None):
     atual = existente.get(campo,'')
     opcoes = opcoes_pilotos(atual,historico=not contexto.startswith('envio_'))
     valor = str(atual).strip() if pd.notna(atual) else ''
     extra = {'placeholder': 'Escolha o piloto'} if 'placeholder' in inspect.signature(st.selectbox).parameters else {}
-    return st.selectbox(ROTULOS[campo],opcoes,index=opcoes.index(valor) if valor in opcoes else 0,
+    return st.selectbox(rotulo or ROTULOS[campo],opcoes,index=opcoes.index(valor) if valor in opcoes else 0,
                         key=f'{contexto}_{campo}',format_func=rotulo_piloto,**extra)
 
 
@@ -1613,6 +1624,52 @@ def formulario_pilotos(tipo, existente, contexto, fotos=False):
                 valores[campo] = selecionar_piloto(campo,existente,contexto)
                 if fotos:
                     exibir_foto_piloto(valores[campo])
+    return valores
+
+
+def pontos_do_campo(tipo, campo):
+    """Quanto vale acertar o campo, pela mesma tabela usada na apuração."""
+    if 'Pole' in tipo:
+        return MAX_PONTOS_SESSAO[tipo] if campo == 'Pole' else 0
+    return {'Corrida Principal': PONTOS_PRINCIPAL, 'Corrida Sprint': PONTOS_SPRINT}.get(tipo, {}).get(campo, 0)
+
+
+def pilotos_repetidos(tipo, valores):
+    """{piloto: [posições]} para pilotos em mais de uma posição. Especiais podem repetir (vencer e fazer a melhor volta)."""
+    posicoes = [c for c in campos_sessao(tipo) if c.startswith('P') and c[1:].isdigit()]
+    onde = {}
+    for campo in posicoes:
+        if valores.get(campo):
+            onde.setdefault(valores[campo], []).append(ROTULOS[campo].replace(' colocado', ''))
+    return {piloto: lugares for piloto, lugares in onde.items() if len(lugares) > 1}
+
+
+def texto_repetidos(repetidos):
+    return '; '.join(f'{piloto} está em {" e ".join(lugares)}' for piloto, lugares in repetidos.items())
+
+
+def formulario_palpite_sessao(tipo, existente, contexto, fotos=False):
+    """Grid do participante com o valor de cada acerto no rótulo; linhas de 5 (ou 4 na sprint)."""
+    valores = dict.fromkeys(CAMPOS_PALPITE,'')
+    campos = campos_sessao(tipo)
+    posicoes = [c for c in campos if c.startswith('P') and c[1:].isdigit()]
+    especiais = [c for c in campos if c not in posicoes]
+    por_linha = 4 if len(posicoes) == 8 else 5
+    def campo_com_pontos(campo):
+        valores[campo] = selecionar_piloto(campo,existente,contexto,f'{ROTULOS[campo]} · :red[**{pontos_do_campo(tipo,campo)} pts**]')
+        if fotos:
+            exibir_foto_piloto(valores[campo])
+    for inicio in range(0,len(posicoes),por_linha):
+        for coluna,campo in zip(st.columns(por_linha),posicoes[inicio:inicio+por_linha]):
+            with coluna:
+                campo_com_pontos(campo)
+    if especiais and posicoes:
+        st.markdown('<div class="palpite-sub">⏱️ ESPECIAIS</div>',unsafe_allow_html=True)
+    if especiais:
+        largura = 3 if posicoes else 2   # a pole sozinha não ocupa a linha inteira no computador
+        for coluna,campo in zip(st.columns(largura),especiais):
+            with coluna:
+                campo_com_pontos(campo)
     return valores
 
 
@@ -1806,19 +1863,54 @@ def gp_do_fim_de_semana(gps):
     return gps[0]
 
 
-def seletor_etapa_palpite(gps,gabaritos):
-    gp = gp_do_fim_de_semana(gps)
+def cartao_gp_fim_de_semana(gp):
     st.session_state['envio_gp'] = gp
     st.markdown(f'<div class="gp-fixo"><small>GRANDE PRÊMIO DO FIM DE SEMANA</small><strong>GP de {escape(gp)}</strong></div>',unsafe_allow_html=True)
-    tipos = sessoes_disponiveis(gp)
-    if st.session_state.get('envio_tipo') not in tipos:
-        st.session_state.pop('envio_tipo',None)
-    abertas = [t for t in tipos if estado_prazo_palpite(gp,t,gabaritos)['aberto']]
-    if 'envio_tipo' not in st.session_state:
-        st.session_state['envio_tipo'] = abertas[0] if abertas else tipos[0]
-    # Índice padrão estável: o Streamlit antigo não recria o seletor quando o relógio muda.
-    tipo = st.selectbox('Em qual sessão você vai palpitar?',tipos,key='envio_tipo')
-    return gp,tipo
+
+
+SESSAO_VISUAL = {
+    'Classificação Principal (Pole)': ('⚡', 'Classificação da corrida', 'Quem vai cravar a pole para a corrida principal?'),
+    'Corrida Principal': ('🏆', 'Corrida principal', 'Do 1º ao 10º colocado, mais os três especiais.'),
+    'Qualy Sprint (Pole)': ('⏱️', 'Classificação da sprint', 'Quem vai cravar a pole para a corrida sprint?'),
+    'Corrida Sprint': ('🏁', 'Corrida sprint', 'Do 1º ao 8º colocado da sprint.'),
+}
+BONUS_CORRIDA_PRINCIPAL = [('Pódio exato', 300), ('Top 5 exato', 450), ('Top 10 exato', 600)]
+
+
+def _valor_palpite(registro, campo):
+    v = registro.get(campo, '')
+    return '' if v is None or (isinstance(v, float) and pd.isna(v)) else str(v).strip()
+
+
+def bloco_sessao_palpite(usuario, gp, tipo, gabaritos, palpites, fotos):
+    """Uma sessão do fim de semana, já aberta. Devolve (valores, existente) se o prazo está aberto, ou None."""
+    icone, titulo, descricao = SESSAO_VISUAL.get(tipo, ('🏎️', tipo, ''))
+    estado = estado_prazo_palpite(gp, tipo, gabaritos)
+    existente = ultimo_registro(palpites, gp, tipo, usuario)
+    with st.container(**_borda()):
+        selo = ('palpite-aberta', 'Aberta') if estado['aberto'] else ('palpite-fechada', 'Encerrada')
+        st.markdown(f'<div class="palpite-head"><div><strong>{icone} {escape(titulo)}</strong><small>{escape(descricao)}</small></div>'
+                    f'<span class="{selo[0]}">{selo[1]}</span></div>', unsafe_allow_html=True)
+        if not estado['aberto']:
+            st.warning('🔒 ' + estado['motivo'])
+            feitos = [f'{ROTULOS[c]}: {_valor_palpite(existente, c)}' for c in campos_sessao(tipo) if _valor_palpite(existente, c)]
+            st.caption('Seu palpite: ' + ' · '.join(feitos) if feitos else 'Você não registrou palpite nesta sessão.')
+            return None
+        if tipo == 'Corrida Principal':
+            chips = ''.join(f'<span>{escape(nome)}: +{pts} pts</span>' for nome, pts in BONUS_CORRIDA_PRINCIPAL)
+            st.markdown(f'<div class="palpite-bonus">{chips}<em>vale o maior bônus conquistado</em></div>', unsafe_allow_html=True)
+        if existente:
+            st.caption('✔️ Palpite já enviado e carregado. Altere o que quiser e grave de novo.')
+        # Contexto inclui participante, GP e sessão: nunca carrega o grid de outra pessoa.
+        valores = formulario_palpite_sessao(tipo, existente, f'envio_{usuario}_{gp}_{tipo}', fotos)
+        repetidos = pilotos_repetidos(tipo, valores)
+        if repetidos:
+            st.error(f'⚠️ Piloto repetido: {texto_repetidos(repetidos)}. Cada piloto só pode ocupar uma posição; ajuste antes de gravar.')
+    return valores, existente
+
+
+def _borda():
+    return {'border': True} if 'border' in inspect.signature(st.container).parameters else {}
 
 
 def quadro_prazos_palpite(gp,gabaritos):
@@ -1911,8 +2003,7 @@ def sessoes_abertas_do_participante(nome, palpites, gabaritos, agora=None):
 
 def _ir_para_palpite(gp, tipo):
     st.session_state['navegacao'] = 'Palpitar'
-    st.session_state['envio_gp'] = gp
-    st.session_state['envio_tipo'] = tipo
+    st.session_state['envio_gp'] = gp   # todas as sessões do GP já ficam abertas no Palpitar
 
 
 def _prazo_curto(limite, agora=None):
@@ -1997,57 +2088,85 @@ def tela_inicio(nome):
 
 
 def tela_enviar(usuario):
-    hero('O próximo pódio começa aqui.', 'Escolha a sessão, monte o grid e coloque seu conhecimento de Fórmula 1 na disputa.')
+    hero('O próximo pódio começa aqui.', 'Monte o seu fim de semana inteiro, de uma vez, e coloque seu conhecimento de Fórmula 1 na disputa.')
     gabaritos,_ = ler_dados(ARQUIVO_GABARITOS)
     st.caption(f'{usuario} · {EQUIPE_POR_USUARIO.get(usuario,"Sem Equipe")}')
     gps = gps_disponiveis_palpite(gabaritos)
     if not gps:
         st.info('Nenhuma sessão com prazo aberto na agenda cadastrada. Acompanhe Meus Palpites e a classificação.')
         return
-    secao('01 / ETAPA','Escolha a sessão')
-    gp,tipo = seletor_etapa_palpite(gps,gabaritos)
+    gp = gp_do_fim_de_semana(gps)
+    secao('01 / FIM DE SEMANA','Prazos do GP')
+    cartao_gp_fim_de_semana(gp)
     quadro_prazos_palpite(gp,gabaritos)
     try:
         ativar_relogio_prazos()
     except (OSError,RuntimeError):
         st.caption('Os prazos continuam sendo conferidos ao gravar o palpite.')
-    estado = estado_prazo_palpite(gp,tipo,gabaritos)
-    if not estado['aberto']:
-        st.warning('🔒 '+estado['motivo'])
-        st.info('Escolha outra sessão com prazo aberto. Seus palpites anteriores continuam em Meus Palpites.')
-        return
-    st.info('🔒 '+estado['motivo'])
-    df,_ = ler_dados(ARQUIVO_DADOS)
-    existente = ultimo_registro(df,gp,tipo,usuario)
-    if existente:
-        st.info('Seu palpite atual foi carregado. Ao gravar, suas novas escolhas substituem as anteriores.')
-    secao('02 / GRID',f'GP de {gp} · {tipo}')
+    secao('02 / PALPITES','Seu fim de semana')
     fotos = getattr(st, 'toggle', st.checkbox)('Mostrar fotos dos pilotos', value=False)
-    # Contexto inclui participante, GP e sessão: trocar a seleção nunca carrega o grid de outra pessoa.
-    contexto = f'envio_{usuario}_{gp}_{tipo}'
-    with st.container(**({'border': True} if 'border' in inspect.signature(st.container).parameters else {})):
-        valores = formulario_pilotos(tipo,existente,contexto,fotos)
-    preenchidos = sum(bool(valores[c]) for c in campos_sessao(tipo))
-    total = len(campos_sessao(tipo))
-    st.progress(preenchidos/total if total else 0, text=f'{preenchidos} de {total} escolhas preenchidas')
+    df,_ = ler_dados(ARQUIVO_DADOS)
+    abertas = {}
+    for tipo in sessoes_disponiveis(gp):
+        bloco = bloco_sessao_palpite(usuario,gp,tipo,gabaritos,df,fotos)
+        if bloco:
+            abertas[tipo] = bloco
+    if not abertas:
+        st.info('As sessões deste GP já fecharam. Seus palpites continuam em Meus Palpites.')
+        return
+    total = sum(len(campos_sessao(t)) for t in abertas)
+    preenchidos = sum(bool(valores[c]) for t,(valores,_) in abertas.items() for c in campos_sessao(t))
+    st.progress(preenchidos/total if total else 0, text=f'{preenchidos} de {total} escolhas preenchidas no fim de semana')
     secao('03 / CONFIRMAÇÃO','Pronto para entrar na pista?')
-    enviar = st.button('Gravar meu palpite  →', type='primary', use_container_width=True, key=f'gravar_{contexto}')
+    enviar = st.button('Gravar meus palpites  →', type='primary', use_container_width=True, key=f'gravar_envio_{usuario}_{gp}')
     if enviar:
-        # A identidade foi confirmada na entrada; o e-mail da entrada recebe o comprovante.
-        email = st.session_state.get('participante_email', '')
-        if not _email_valido(usuario,email):
-            st.error('Sua sessão expirou. Saia e entre de novo para gravar o palpite.')
-            return
-        dados = _dados_palpite(usuario,gp,tipo,valores)
-        with st.spinner('Registrando seu palpite…'):
-            salvo = guardar_dados(dados,ARQUIVO_DADOS)
+        gravar_palpites_do_fim_de_semana(usuario,gp,abertas)
+
+
+def sessoes_para_gravar(abertas):
+    """Só as sessões com mudança: palpite novo com ao menos um piloto, ou alteração de um já enviado."""
+    gravar = []
+    for tipo,(valores,existente) in abertas.items():
+        campos = campos_sessao(tipo)
+        if existente:
+            if any(valores[c] != _valor_palpite(existente,c) for c in campos):
+                gravar.append(tipo)
+        elif any(valores[c] for c in campos):
+            gravar.append(tipo)
+    return gravar
+
+
+def gravar_palpites_do_fim_de_semana(usuario,gp,abertas):
+    # A identidade foi confirmada na entrada; o e-mail da entrada recebe o comprovante.
+    email = st.session_state.get('participante_email', '')
+    if not _email_valido(usuario,email):
+        st.error('Sua sessão expirou. Saia e entre de novo para gravar o palpite.')
+        return
+    tipos = sessoes_para_gravar(abertas)
+    if not tipos:
+        st.info('Nada mudou desde o último envio. Escolha ao menos um piloto para gravar.')
+        return
+    # Nada é gravado enquanto houver repetição: evita gravar a pole e deixar a corrida pela metade.
+    problemas = [f'{tipo}: {texto_repetidos(r)}' for tipo in tipos if (r := pilotos_repetidos(tipo, abertas[tipo][0]))]
+    if problemas:
+        st.error('Palpite não gravado. Há piloto repetido nas posições — ' + ' | '.join(problemas) + '.')
+        return
+    gravados, recibo_falhou = [], False
+    for tipo in tipos:
+        dados = _dados_palpite(usuario,gp,tipo,abertas[tipo][0])
+        with st.spinner(f'Registrando {tipo}…'):
+            salvo = guardar_dados(dados,ARQUIVO_DADOS)   # o prazo de cada sessão é conferido de novo no servidor
         if salvo:
-            st.success(f'Palpite de {usuario} para o GP de {gp} gravado com sucesso!')
-            st.toast('Você está na disputa!',icon='🏁')
-            if not enviar_recibo_email(dados,email.strip()):
-                st.warning('Seu palpite está salvo. Não foi possível confirmar o envio do recibo por e-mail. Consulte Meus Palpites; não é necessário enviar o palpite novamente.')
-            else:
-                st.caption('Modo de testes: comprovante encaminhado somente ao administrador.' if BLOQUEAR_EMAILS_PALPITEIROS else 'Comprovante encaminhado ao serviço de e-mail. Confira também a pasta de spam.')
+            gravados.append(tipo)
+            recibo_falhou |= not enviar_recibo_email(dados,email.strip())
+    if not gravados:
+        return
+    st.success(f'Palpite de {usuario} para o GP de {gp} gravado com sucesso! ({" + ".join(gravados)})')
+    st.toast('Você está na disputa!',icon='🏁')
+    if recibo_falhou:
+        st.warning('Seu palpite está salvo. Não foi possível confirmar o envio do recibo por e-mail. Consulte Meus Palpites; não é necessário enviar o palpite novamente.')
+    else:
+        st.caption('Modo de testes: comprovante encaminhado somente ao administrador.' if BLOQUEAR_EMAILS_PALPITEIROS else 'Comprovante encaminhado ao serviço de e-mail. Confira também a pasta de spam.')
 
 
 def tela_meus_palpites(usuario):

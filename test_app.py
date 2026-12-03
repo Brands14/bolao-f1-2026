@@ -361,13 +361,17 @@ class InterfaceTest(unittest.TestCase):
         self.run_ok()
         self.ir_para('Palpitar')
         self.assertEqual(self.at.session_state['envio_gp'],'Brasil')
-        self.assertFalse(any(x.key=='envio_gp' for x in self.at.selectbox))   # GP fixo, sem escolha
-        self.at.selectbox(key='envio_tipo').select('Corrida Principal');self.run_ok()
-        p1=next(x for x in self.at.selectbox if x.label=='1º colocado')
+        self.assertFalse(any(x.key in ('envio_gp','envio_tipo') for x in self.at.selectbox))   # GP e sessões fixos, sem escolha
+        # Pole e corrida já abertas juntas, cada campo com o valor do acerto.
+        self.assertTrue(any(x.label.startswith('Pole position') and '100 pts' in x.label for x in self.at.selectbox))
+        p1=next(x for x in self.at.selectbox if x.label.startswith('1º colocado'))
+        self.assertIn('150 pts',p1.label)
+        self.assertTrue(any(x.label.startswith('1º abandono') and '200 pts' in x.label for x in self.at.selectbox))
+        self.assertTrue(any('Top 10 exato: +600 pts' in m.value for m in self.at.markdown))
         self.assertEqual(p1.value,'Max Verstappen')
         # Outra pessoa que entra não vê o grid do Rodolfo.
         self.entrar_como('George Fleury');self.run_ok()
-        p1=next(x for x in self.at.selectbox if x.label=='1º colocado')
+        p1=next(x for x in self.at.selectbox if x.label.startswith('1º colocado'))
         self.assertEqual(p1.value,'')
         self.assertFalse(any(s.key=='usuario_enviar' for s in self.at.selectbox))   # não dá mais para escolher outro nome
         for menu in ['Início','Meus palpites','Classificação','Administrador']:
@@ -397,7 +401,7 @@ class InterfaceTest(unittest.TestCase):
             del self.at.session_state[chave]
         self.run_ok()
         self.assertFalse(any(r.key=='navegacao' for r in self.at.radio))
-        self.assertFalse(any('Gravar meu palpite' in b.label for b in self.at.button))
+        self.assertFalse(any('Gravar meus palpites' in b.label for b in self.at.button))
         self.at.selectbox(key='entrada_nome').select('Rodolfo Brandão')
         self.at.text_input(key='entrada_email').set_value('incorreto@example.test')
         next(b for b in self.at.button if b.label=='Entrar no bolão').click();self.run_ok()
@@ -407,9 +411,10 @@ class InterfaceTest(unittest.TestCase):
         next(b for b in self.at.button if b.label=='Entrar no bolão').click();self.run_ok()
         self.assertEqual(self.at.radio(key='navegacao').value,'Início')
         self.ir_para('Palpitar')
+        self.escolher('1º colocado','Lando Norris')
         with patch.object(app,'guardar_dados',return_value=True) as salvar, \
              patch.object(app,'enviar_recibo_email',return_value=True) as email:
-            next(b for b in self.at.button if 'Gravar meu palpite' in b.label).click();self.run_ok()
+            next(b for b in self.at.button if 'Gravar meus palpites' in b.label).click();self.run_ok()
             salvar.assert_called_once();email.assert_called_once()
             dados=salvar.call_args.args[0]
             self.assertEqual(set(dados), {'Data_Envio','GP','Tipo','Usuario','Equipe',*app.CAMPOS_PALPITE})
@@ -481,7 +486,8 @@ class InterfaceTest(unittest.TestCase):
         # O botão leva direto à sessão que falta palpitar.
         self.at.button(key='inicio_palpitar').click();self.run_ok()
         self.assertEqual(self.at.radio(key='navegacao').value,'Palpitar')
-        self.assertEqual((self.at.session_state['envio_gp'],self.at.selectbox(key='envio_tipo').value),('Brasil','Corrida Principal'))
+        self.assertEqual(self.at.session_state['envio_gp'],'Brasil')
+        self.assertTrue(any(x.label.startswith('1º colocado') for x in self.at.selectbox))   # corrida já aberta para preencher
 
     def test_meus_palpites_mostra_so_os_do_participante_sem_pedir_email(self):
         self.palpites=pd.concat([self.palpites,pd.DataFrame([app._dados_palpite('George Fleury','Brasil','Corrida Principal',{**dict.fromkeys(app.CAMPOS_PALPITE,''),'P1':'Lando Norris'})])],ignore_index=True)
@@ -526,11 +532,53 @@ class InterfaceTest(unittest.TestCase):
             self.assertTrue(any('Imagem padrão de Rodolfo Brandão restaurada' in x.value for x in self.at.success))
             self.assertTrue(self.at.button(key='restaurar_foto_Palpiteiros_Rodolfo Brandão').disabled)
 
+    def escolher(self,inicio_rotulo,opcao):
+        campo=next(x for x in self.at.selectbox if x.label.startswith(inicio_rotulo))
+        campo.select_index(next(i for i,o in enumerate(campo.options) if o.startswith(opcao)));self.run_ok()
+
+    def test_grava_pole_e_corrida_juntas_e_so_o_que_mudou(self):
+        self.run_ok();self.ir_para('Palpitar')
+        with patch.object(app,'guardar_dados',return_value=True) as salvar,patch.object(app,'enviar_recibo_email',return_value=True):
+            next(b for b in self.at.button if 'Gravar meus palpites' in b.label).click();self.run_ok()
+            salvar.assert_not_called()
+            self.assertTrue(any('Nada mudou' in x.value for x in self.at.info))
+            self.escolher('Pole position','Lando Norris')
+            self.escolher('1º colocado','Lando Norris')
+            next(b for b in self.at.button if 'Gravar meus palpites' in b.label).click();self.run_ok()
+            self.assertEqual([c.args[0]['Tipo'] for c in salvar.call_args_list],['Classificação Principal (Pole)','Corrida Principal'])
+            self.assertEqual(salvar.call_args_list[0].args[0]['Pole'],'Lando Norris')
+            self.assertEqual(salvar.call_args_list[1].args[0]['P1'],'Lando Norris')
+
+    def test_piloto_repetido_nas_posicoes_bloqueia_a_gravacao(self):
+        self.run_ok();self.ir_para('Palpitar')
+        with patch.object(app,'guardar_dados',return_value=True) as salvar,patch.object(app,'enviar_recibo_email',return_value=True):
+            self.escolher('Pole position','Lando Norris')
+            self.escolher('1º colocado','Lando Norris')
+            self.escolher('2º colocado','Lando Norris')      # passou para 2º e esqueceu de trocar o 1º
+            self.escolher('Melhor volta','Lando Norris')      # especial pode repetir
+            self.assertTrue(any('Lando Norris está em 1º e 2º' in e.value for e in self.at.error))
+            next(b for b in self.at.button if 'Gravar meus palpites' in b.label).click();self.run_ok()
+            salvar.assert_not_called()                         # nem a pole é gravada sozinha
+            self.assertTrue(any('Palpite não gravado' in e.value for e in self.at.error))
+            self.escolher('1º colocado','Max Verstappen')
+            self.assertFalse(any('repetido' in e.value for e in self.at.error))
+            next(b for b in self.at.button if 'Gravar meus palpites' in b.label).click();self.run_ok()
+            self.assertEqual(salvar.call_count,2)
+            corrida=salvar.call_args_list[1].args[0]
+            self.assertEqual((corrida['P1'],corrida['P2'],corrida['VoltaRapida']),('Max Verstappen','Lando Norris','Lando Norris'))
+
+    def test_pilotos_repetidos_so_nas_posicoes(self):
+        valores={**dict.fromkeys(app.CAMPOS_PALPITE,''),'P1':'A','P3':'A','P2':'B','VoltaRapida':'B','PrimeiroAbandono':'B'}
+        self.assertEqual(app.pilotos_repetidos('Corrida Principal',valores),{'A':['1º','3º']})
+        self.assertEqual(app.pilotos_repetidos('Corrida Sprint',{**valores,'P9':'B'}),{'A':['1º','3º']})   # P9 não existe na sprint
+        self.assertEqual(app.pilotos_repetidos('Classificação Principal (Pole)',valores),{})
+
     def test_falha_no_email_preserva_confirmacao_do_palpite_salvo(self):
         self.run_ok()
         self.ir_para('Palpitar')
+        self.escolher('Pole position','Lando Norris')
         with patch.object(app,'guardar_dados',return_value=True) as salvar,patch.object(app,'enviar_recibo_email',return_value=False) as enviar:
-            next(b for b in self.at.button if 'Gravar meu palpite' in b.label).click();self.run_ok()
+            next(b for b in self.at.button if 'Gravar meus palpites' in b.label).click();self.run_ok()
             salvar.assert_called_once();enviar.assert_called_once()
             self.assertTrue(any('gravado com sucesso' in x.value for x in self.at.success))
             self.assertTrue(any('não é necessário enviar o palpite novamente' in x.value for x in self.at.warning))
@@ -605,8 +653,9 @@ class InterfaceTest(unittest.TestCase):
         with patch.object(app,'agora_brasilia',return_value=app.fuso_br.localize(app.datetime(2026,11,4,12))):
             self.run_ok();self.ir_para('Palpitar')
             self.assertEqual(self.at.session_state['envio_gp'],'Brasil')
-            self.assertEqual(self.at.selectbox(key='envio_tipo').value,'Corrida Principal')
-            self.assertTrue(any('Gravar meu palpite' in b.label for b in self.at.button))
+            self.assertFalse(any(x.label.startswith('Pole position') for x in self.at.selectbox))   # pole fechada: sem campo
+            self.assertTrue(any(x.label.startswith('1º colocado') for x in self.at.selectbox))
+            self.assertTrue(any('Gravar meus palpites' in b.label for b in self.at.button))
 
     def test_gp_homologado_sai_da_lista_e_proximo_aparece(self):
         with patch.object(app,'agora_brasilia',return_value=app.fuso_br.localize(app.datetime(2026,11,4,12))):
@@ -637,7 +686,7 @@ class InterfaceTest(unittest.TestCase):
         def agora(valor=None):return valor if valor is not None else relogio[0]
         with patch.object(app,'agora_brasilia',side_effect=agora),patch.object(app,'guardar_dados') as salvar,patch.object(app,'enviar_recibo_email') as email:
             self.run_ok();self.ir_para('Palpitar')
-            botao=next(b for b in self.at.button if 'Gravar meu palpite' in b.label)
+            botao=next(b for b in self.at.button if 'Gravar meus palpites' in b.label)
             relogio[0]=app.fuso_br.localize(app.datetime(2026,11,7,14,59))
             botao.click();self.run_ok()
             salvar.assert_not_called();email.assert_not_called()
@@ -647,7 +696,7 @@ class InterfaceTest(unittest.TestCase):
         with patch.object(app,'agora_brasilia',return_value=app.fuso_br.localize(app.datetime(2026,12,7,12))),patch.object(app,'guardar_dados') as salvar:
             self.run_ok();self.ir_para('Palpitar')
             self.assertTrue(any('Nenhuma sessão com prazo aberto' in m.value for m in self.at.info))
-            self.assertFalse(any('Gravar meu palpite' in b.label for b in self.at.button));salvar.assert_not_called()
+            self.assertFalse(any('Gravar meus palpites' in b.label for b in self.at.button));salvar.assert_not_called()
 
     def test_classificacao_com_graficos(self):
         self.gabaritos = pd.DataFrame([{'GP':'Brasil','Tipo':'Corrida Principal',
@@ -686,13 +735,13 @@ class InterfaceTest(unittest.TestCase):
     def test_envio_do_ryo_mantem_nome_original_no_csv(self, _relogio):
         self.run_ok()
         self.ir_para('Palpitar')
-        campo=next(x for x in self.at.selectbox if x.label=='Pole position')
+        campo=next(x for x in self.at.selectbox if x.label.startswith('Pole position'))
         self.assertIn('Ryo Hirakawa · Haas',campo.options)
         self.assertFalse(any('Esteban Ocon' in x for x in campo.options))
         campo.select_index(campo.options.index('Ryo Hirakawa · Haas'));self.run_ok()
         with patch.object(app,'guardar_dados',return_value=True) as salvar, \
              patch.object(app,'enviar_recibo_email',return_value=True):
-            next(b for b in self.at.button if 'Gravar meu palpite' in b.label).click();self.run_ok()
+            next(b for b in self.at.button if 'Gravar meus palpites' in b.label).click();self.run_ok()
             self.assertEqual(salvar.call_args.args[0]['Pole'],'Ryo Hirakawa')
 
 
