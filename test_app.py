@@ -367,6 +367,7 @@ class InterfaceTest(unittest.TestCase):
         self.assertTrue(any(x.label.startswith('Pole position') and '100 pts' in x.label for x in self.at.selectbox))
         p1=next(x for x in self.at.selectbox if x.label.startswith('1º colocado'))
         self.assertIn('150 pts',p1.label)
+        self.assertEqual(p1.options[1:3],['Kimi Antonelli','George Russell'])   # lista por equipe no Palpitar
         self.assertTrue(any(x.label.startswith('1º abandono') and '200 pts' in x.label for x in self.at.selectbox))
         self.assertTrue(any('Top 10 exato: +600 pts' in m.value for m in self.at.markdown))
         self.assertEqual(p1.value,'Max Verstappen')
@@ -2359,6 +2360,19 @@ class ConfiguracaoEGridTest(unittest.TestCase):
         with patch.object(app.st,'get_option',side_effect=RuntimeError('Opção não disponível')), \
              patch('pathlib.Path.exists',return_value=False):
             self.assertFalse(app._tem_arquivo_secrets())
+
+    def test_palpitar_lista_pilotos_por_equipe_sem_perder_ninguem(self):
+        opcoes = app.opcoes_pilotos()
+        self.assertEqual(opcoes[:7],['','Kimi Antonelli','George Russell','Lewis Hamilton','Charles Leclerc','Max Verstappen','Isack Hadjar'])
+        self.assertEqual(opcoes[-1],'Nenhum / Outro')
+        # Mesmo conjunto de pilotos da lista original, só em outra ordem (Ocon fora por estar inativo).
+        self.assertEqual(sorted(opcoes),sorted(p for p in app.pilotos if p not in app.PILOTOS_INATIVOS))
+        self.assertEqual(len(app.PILOTOS_POR_EQUIPE),len(set(app.PILOTOS_POR_EQUIPE)))
+        # Ocon já salvo aparece no próprio lugar, junto da Haas.
+        com_ocon = app.opcoes_pilotos('Esteban Ocon')
+        self.assertEqual(com_ocon[com_ocon.index('Oliver Bearman')+1],'Esteban Ocon')
+        # Telas do organizador continuam na ordem original.
+        self.assertEqual(app.opcoes_pilotos(historico=True),app.pilotos)
 
     def test_ryo_haas_e_ocons_antigos_preservados(self):
         self.assertIn('Ryo Hirakawa',app.opcoes_pilotos())

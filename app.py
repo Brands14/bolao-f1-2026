@@ -122,6 +122,23 @@ SENHA_ADMIN_LEGADA = 'fleury1475'
 URL_VIDEO_GITHUB = f"https://raw.githubusercontent.com/{GITHUB_USER}/{GITHUB_REPO}/main/f1_bg_2026.mp4"
 EQUIPE_POR_USUARIO = {membro: equipe for equipe, membros in equipes.items() for membro in membros}
 # Atualização do grid solicitada pelo organizador; nomes antigos continuam no histórico.
+# Ordem da lista no Palpitar: equipes pela posição no Mundial de Construtores e, dentro de cada uma,
+# quem está à frente no Mundial de Pilotos. Referência: classificação de 2026 após o GP do Catar.
+# Na virada para 2027, atualizar com a classificação final de 2026.
+ORDEM_EQUIPES_PALPITE = [
+    ('Mercedes', ['Kimi Antonelli', 'George Russell']),
+    ('Ferrari', ['Lewis Hamilton', 'Charles Leclerc']),
+    ('Red Bull', ['Max Verstappen', 'Isack Hadjar']),
+    ('McLaren', ['Lando Norris', 'Oscar Piastri']),
+    ('Racing Bulls', ['Liam Lawson', 'Arvid Lindblad', 'Yuki Tsunoda']),
+    ('Alpine', ['Pierre Gasly', 'Franco Colapinto']),
+    ('Haas', ['Oliver Bearman', 'Esteban Ocon', 'Ryo Hirakawa', 'Rafael Câmara']),
+    ('Audi', ['Gabriel Bortoleto', 'Nico Hülkenberg']),
+    ('Williams', ['Carlos Sainz', 'Alex Albon']),
+    ('Aston Martin', ['Fernando Alonso', 'Lance Stroll']),
+    ('Cadillac', ['Valtteri Bottas', 'Sergio Pérez']),
+]
+PILOTOS_POR_EQUIPE = [''] + [p for _, nomes in ORDEM_EQUIPES_PALPITE for p in nomes] + ['Nenhum / Outro']
 PILOTOS_INATIVOS = {'Esteban Ocon'}
 EQUIPES_PILOTOS = {'Oliver Bearman': 'Haas', 'Ryo Hirakawa': 'Haas', 'Rafael Câmara': 'Haas'}
 INDICE_PILOTOS = {nome: i for i, nome in enumerate(pilotos)}
@@ -1585,7 +1602,9 @@ def seletor_etapa(prefixo, gps):
 def opcoes_pilotos(valor_atual='', historico=False):
     # Um Ocon já salvo continua visível no seu próprio campo, sem substituição silenciosa.
     atual = str(valor_atual).strip() if pd.notna(valor_atual) else ''
-    return [nome for nome in pilotos if historico or nome not in PILOTOS_INATIVOS or nome==atual]
+    # Palpitar: ordem por equipe, para achar o piloto rápido. Telas do organizador mantêm a lista original.
+    ordem = pilotos if historico else PILOTOS_POR_EQUIPE + [p for p in pilotos if p not in PILOTOS_POR_EQUIPE]
+    return [nome for nome in ordem if historico or nome not in PILOTOS_INATIVOS or nome==atual]
 
 
 def rotulo_piloto(nome):
