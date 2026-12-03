@@ -1954,8 +1954,16 @@ def sair_do_bolao():
         st.session_state.pop(chave, None)
 
 
+def participante_pelo_email(informado):
+    """O e-mail identifica o participante sozinho. Só entra se o e-mail pertencer a exatamente uma pessoa."""
+    if not (informado or '').strip():
+        return None
+    donos = [nome for nome in participantes if _email_valido(nome, informado)]
+    return donos[0] if len(donos) == 1 else None
+
+
 def tela_entrada():
-    hero('Bem-vindo ao bolão.', 'Confira os horários do próximo GP. Para palpitar e ver seus resultados, entre com seu nome e o e-mail cadastrado.', 'ENTRADA DO PALPITEIRO')
+    hero('Bem-vindo ao bolão.', 'Confira os horários do próximo GP. Para palpitar e ver seus resultados, entre só com o seu e-mail cadastrado.', 'ENTRADA DO PALPITEIRO')
     # Os horários ficam visíveis antes da entrada: dá para só conferir a programação sem digitar nada.
     try:
         gabaritos, _ = ler_dados(ARQUIVO_GABARITOS)
@@ -1968,16 +1976,15 @@ def tela_entrada():
         st.warning(f'Muitas tentativas. Tente de novo depois das {bloqueio:%H:%M}.')
         return
     with st.form('entrada'):
-        extra = {'placeholder': 'Selecione seu nome'} if 'placeholder' in inspect.signature(st.selectbox).parameters else {}
-        nome = st.selectbox('Quem é você?', ['']+participantes, key='entrada_nome', **extra)
-        email = st.text_input('E-mail cadastrado', type='password', key='entrada_email')
+        email = st.text_input('Seu e-mail cadastrado', key='entrada_email', placeholder='Digite seu e-mail')
         entrar = st.form_submit_button('Entrar no bolão', type='primary', use_container_width=True)
     st.caption('É o mesmo e-mail usado para confirmar os palpites. Ninguém mais vê.')
     if not entrar:
         return
-    if nome and _email_valido(nome, email):
+    nome = participante_pelo_email(email)
+    if nome:
         st.session_state['participante'] = nome
-        st.session_state['participante_email'] = email.strip()
+        st.session_state['participante_email'] = emails_autorizados[nome].strip()   # o do cadastro, não o digitado
         st.session_state.pop('entrada_tentativas', None)
         st.rerun()
     tentativas = st.session_state.get('entrada_tentativas', 0) + 1
@@ -1985,7 +1992,7 @@ def tela_entrada():
     if tentativas >= MAX_TENTATIVAS_ENTRADA:
         st.session_state['entrada_bloqueada_ate'] = agora_brasilia() + ESPERA_APOS_TENTATIVAS
         st.session_state['entrada_tentativas'] = 0
-    st.error('Nome ou e-mail não confere com o cadastro.')
+    st.error('E-mail não encontrado no cadastro. Confira se digitou certinho ou fale com o organizador.')
 
 
 def sessoes_abertas_do_participante(nome, palpites, gabaritos, agora=None):

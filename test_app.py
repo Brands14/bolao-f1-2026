@@ -402,14 +402,16 @@ class InterfaceTest(unittest.TestCase):
         self.run_ok()
         self.assertFalse(any(r.key=='navegacao' for r in self.at.radio))
         self.assertFalse(any('Gravar meus palpites' in b.label for b in self.at.button))
-        self.at.selectbox(key='entrada_nome').select('Rodolfo Brandão')
+        self.assertFalse(any(s.key=='entrada_nome' for s in self.at.selectbox))   # só o e-mail, sem escolher nome
         self.at.text_input(key='entrada_email').set_value('incorreto@example.test')
         next(b for b in self.at.button if b.label=='Entrar no bolão').click();self.run_ok()
-        self.assertTrue(any('não confere' in e.value for e in self.at.error))
+        self.assertTrue(any('E-mail não encontrado' in e.value for e in self.at.error))
         self.assertFalse(any(r.key=='navegacao' for r in self.at.radio))
-        self.at.text_input(key='entrada_email').set_value(app.emails_autorizados['Rodolfo Brandão'])
+        # O e-mail sozinho identifica a pessoa, mesmo com maiúsculas e espaços sobrando.
+        self.at.text_input(key='entrada_email').set_value('  '+app.emails_autorizados['Rodolfo Brandão'].upper()+' ')
         next(b for b in self.at.button if b.label=='Entrar no bolão').click();self.run_ok()
         self.assertEqual(self.at.radio(key='navegacao').value,'Início')
+        self.assertEqual(self.at.session_state['participante'],'Rodolfo Brandão')
         self.ir_para('Palpitar')
         self.escolher('1º colocado','Lando Norris')
         with patch.object(app,'guardar_dados',return_value=True) as salvar, \
@@ -458,7 +460,6 @@ class InterfaceTest(unittest.TestCase):
         for chave in ('participante','participante_email'):
             del self.at.session_state[chave]
         self.run_ok()
-        self.at.selectbox(key='entrada_nome').select('Rodolfo Brandão')
         for _ in range(app.MAX_TENTATIVAS_ENTRADA):
             self.at.text_input(key='entrada_email').set_value('errado@example.test')
             next(b for b in self.at.button if b.label=='Entrar no bolão').click();self.run_ok()
@@ -492,7 +493,7 @@ class InterfaceTest(unittest.TestCase):
     def test_meus_palpites_mostra_so_os_do_participante_sem_pedir_email(self):
         self.palpites=pd.concat([self.palpites,pd.DataFrame([app._dados_palpite('George Fleury','Brasil','Corrida Principal',{**dict.fromkeys(app.CAMPOS_PALPITE,''),'P1':'Lando Norris'})])],ignore_index=True)
         self.run_ok();self.ir_para('Meus palpites')
-        self.assertFalse(any(t.label=='E-mail cadastrado' for t in self.at.text_input))
+        self.assertFalse(any(t.key=='entrada_email' for t in self.at.text_input))
         df=self.at.dataframe[0].value
         self.assertEqual(df['P1'].tolist(),['Max Verstappen'])
 
@@ -566,6 +567,16 @@ class InterfaceTest(unittest.TestCase):
             self.assertEqual(salvar.call_count,2)
             corrida=salvar.call_args_list[1].args[0]
             self.assertEqual((corrida['P1'],corrida['P2'],corrida['VoltaRapida']),('Max Verstappen','Lando Norris','Lando Norris'))
+
+    def test_participante_pelo_email_exige_um_unico_dono(self):
+        email=app.emails_autorizados['Rodolfo Brandão']
+        self.assertEqual(app.participante_pelo_email(email),'Rodolfo Brandão')
+        for vazio in ('','   ',None):
+            self.assertIsNone(app.participante_pelo_email(vazio))
+        self.assertIsNone(app.participante_pelo_email('ninguem@example.test'))
+        # Se um dia dois participantes tiverem o mesmo e-mail, ninguém entra por ele (não dá para saber quem é).
+        with patch.dict(app.emails_autorizados,{'George Fleury':email}):
+            self.assertIsNone(app.participante_pelo_email(email))
 
     def test_pilotos_repetidos_so_nas_posicoes(self):
         valores={**dict.fromkeys(app.CAMPOS_PALPITE,''),'P1':'A','P3':'A','P2':'B','VoltaRapida':'B','PrimeiroAbandono':'B'}
