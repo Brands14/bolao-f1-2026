@@ -140,7 +140,8 @@ ORDEM_EQUIPES_PALPITE = [
 ]
 PILOTOS_POR_EQUIPE = [''] + [p for _, nomes in ORDEM_EQUIPES_PALPITE for p in nomes] + ['Nenhum / Outro']
 PILOTOS_INATIVOS = {'Esteban Ocon'}
-EQUIPES_PILOTOS = {'Oliver Bearman': 'Haas', 'Ryo Hirakawa': 'Haas', 'Rafael Câmara': 'Haas'}
+# Equipe exibida ao lado do nome em toda escolha de piloto ("Kimi Antonelli · Mercedes").
+EQUIPES_PILOTOS = {piloto: equipe for equipe, nomes in ORDEM_EQUIPES_PALPITE for piloto in nomes}
 INDICE_PILOTOS = {nome: i for i, nome in enumerate(pilotos)}
 CAMPOS_PALPITE = ['Pole'] + [f'P{i}' for i in range(1, 11)] + [
     'VoltaRapida', 'PrimeiroAbandono', 'MaisUltrapassagens']

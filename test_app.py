@@ -367,7 +367,10 @@ class InterfaceTest(unittest.TestCase):
         self.assertTrue(any(x.label.startswith('Pole position') and '100 pts' in x.label for x in self.at.selectbox))
         p1=next(x for x in self.at.selectbox if x.label.startswith('1º colocado'))
         self.assertIn('150 pts',p1.label)
-        self.assertEqual(p1.options[1:3],['Kimi Antonelli','George Russell'])   # lista por equipe no Palpitar
+        # Lista por equipe no Palpitar, com a equipe ao lado do nome.
+        self.assertEqual(p1.options[1:5],['Kimi Antonelli · Mercedes','George Russell · Mercedes',
+                                          'Lewis Hamilton · Ferrari','Charles Leclerc · Ferrari'])
+        self.assertEqual(p1.options[-1],'Nenhum / Outro')
         self.assertTrue(any(x.label.startswith('1º abandono') and '200 pts' in x.label for x in self.at.selectbox))
         self.assertTrue(any('Top 10 exato: +600 pts' in m.value for m in self.at.markdown))
         self.assertEqual(p1.value,'Max Verstappen')
@@ -2377,6 +2380,11 @@ class ConfiguracaoEGridTest(unittest.TestCase):
     def test_ryo_haas_e_ocons_antigos_preservados(self):
         self.assertIn('Ryo Hirakawa',app.opcoes_pilotos())
         self.assertEqual(app.EQUIPES_PILOTOS['Ryo Hirakawa'],'Haas')
+        self.assertEqual(app.rotulo_piloto('Kimi Antonelli'),'Kimi Antonelli · Mercedes')
+        self.assertEqual(app.rotulo_piloto('Esteban Ocon'),'Esteban Ocon · histórico / palpite anterior')
+        self.assertEqual((app.rotulo_piloto(''),app.rotulo_piloto('Nenhum / Outro')),('','Nenhum / Outro'))
+        # Todo piloto da lista do Palpitar tem equipe.
+        self.assertTrue(all(p in app.EQUIPES_PILOTOS for p in app.PILOTOS_POR_EQUIPE if p not in ('','Nenhum / Outro')))
         self.assertNotIn('Esteban Ocon',app.opcoes_pilotos())
         self.assertIn('Esteban Ocon',app.opcoes_pilotos(historico=True))
         self.assertIn('Esteban Ocon',app.opcoes_pilotos('Esteban Ocon'))
