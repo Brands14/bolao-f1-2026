@@ -329,6 +329,37 @@ class InterfaceTest(unittest.TestCase):
     def tearDown(self):
         self.relogio.stop();self.mock.stop();self.temp.cleanup()
 
+    def test_link_do_cartao_de_horarios_mantem_o_login(self):
+        # Caso real: entrou, foi ao Início e clicou numa sessão do cartão; o link recarrega a página.
+        import re
+        from urllib.parse import parse_qs, urlparse
+        self.run_ok()
+        cartao=next(m.value for m in self.at.markdown if '<section class="race-weekend"' in m.value)
+        href=re.search(r'href="(\?[^"]+)"',cartao).group(1).replace('&amp;','&')
+        parametros={k:v[0] for k,v in parse_qs(urlparse(href).query).items()}
+        self.assertEqual(app.participante_do_token(parametros['r']),'Rodolfo Brandão')
+        # Página recarregada: sessão nova, só com o endereço do link.
+        novo=AppTest.from_file(self.at._script_path,default_timeout=10)
+        for chave,valor in parametros.items():
+            novo.query_params[chave]=valor
+        novo.run()
+        self.assertFalse(novo.exception)
+        self.assertEqual(novo.session_state['participante'],'Rodolfo Brandão')
+        self.assertEqual(novo.session_state['participante_email'],app.emails_autorizados['Rodolfo Brandão'])
+        self.assertEqual(novo.radio(key='navegacao').value,'Fórmula 1')
+        self.assertNotIn('r',novo.query_params)   # o passe sai do endereço
+        # Passe adulterado não entra: volta para a tela do e-mail, mas ainda guarda o destino.
+        falso=AppTest.from_file(self.at._script_path,default_timeout=10)
+        for chave,valor in {**parametros,'r':parametros['r'][:-1]+('0' if parametros['r'][-1]!='0' else '1')}.items():
+            falso.query_params[chave]=valor
+        falso.run()
+        self.assertNotIn('participante',falso.session_state)
+        self.assertTrue(any(t.key=='entrada_email' for t in falso.text_input))
+        # Antes de entrar, os links não levam passe nenhum.
+        anonimo=AppTest.from_file(self.at._script_path,default_timeout=10);anonimo.run()
+        cartao=next(m.value for m in anonimo.markdown if '<section class="race-weekend"' in m.value)
+        self.assertNotIn('r=',re.search(r'href="(\?[^"]+)"',cartao).group(1))
+
     def entrar_como(self,nome):
         self.at.session_state['participante']=nome
         self.at.session_state['participante_email']=app.emails_autorizados[nome]
@@ -590,6 +621,20 @@ class InterfaceTest(unittest.TestCase):
         self.assertTrue(all(b.proto.url.startswith('https://wa.me/?text=') for b in botoes))
         self.assertEqual(len(self.at.get('image')),1)                                  # prévia do pódio
         self.assertTrue(any(b.proto.label=='⬇️ Baixar a imagem' for b in self.at.get('download_button')))
+
+    def test_passe_de_retorno_assinado_e_com_validade(self):
+        agora=1_800_000_000
+        passe=app.token_retorno('Rodolfo Brandão',agora)
+        self.assertEqual(app.participante_do_token(passe,agora+60),'Rodolfo Brandão')
+        self.assertEqual(app.participante_do_token(passe,agora+app.VALIDADE_RETORNO),'Rodolfo Brandão')
+        self.assertIsNone(app.participante_do_token(passe,agora+app.VALIDADE_RETORNO+1))   # vencido
+        self.assertIsNone(app.participante_do_token(passe,agora-10))                       # do futuro
+        conteudo,assinatura=passe.rsplit('.',1)
+        outro=app.token_retorno('George Fleury',agora).rsplit('.',1)[0]
+        self.assertIsNone(app.participante_do_token(f'{outro}.{assinatura}',agora))         # troca de nome
+        for lixo in ('','sem-ponto','a.b',None,'%%%.abc',passe+'x'):
+            self.assertIsNone(app.participante_do_token(lixo,agora))
+        self.assertIsNone(app.participante_do_token(app.token_retorno('Fulano de Fora',agora),agora))
 
     def test_participante_pelo_email_exige_um_unico_dono(self):
         email=app.emails_autorizados['Rodolfo Brandão']

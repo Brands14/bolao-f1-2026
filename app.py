@@ -1,11 +1,14 @@
 import base64
+import hashlib
 import hmac
 import io
 import inspect
 import json
 import logging
 import os
+import secrets
 import smtplib
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta
@@ -1797,7 +1800,7 @@ def contagem_largada(evento,agora=None):
     return {'Dias':dias,'Horas':horas,'Minutos':minutos,'Iniciada':segundos<=0}
 
 
-def html_cartao_horarios(agora=None,gabaritos=None):
+def html_cartao_horarios(agora=None,gabaritos=None,retorno=None):
     instante = agora_brasilia(agora)
     evento = proxima_corrida_agenda(instante,gabaritos=gabaritos)
     if evento is None:
@@ -1815,7 +1818,10 @@ def html_cartao_horarios(agora=None,gabaritos=None):
         classe += ' race-next' if eh_proxima else ' race-past' if inicio<=instante else ''
         icone = '🏁' if nome=='Corrida' else '⏱' if nome=='Classificação' else '🔧'
         marcador = '<small class="race-upnext">A seguir</small>' if eh_proxima else ''
-        destino = '?' + urlencode({'f1_gp':evento['GP'], 'f1_sessao':nome})
+        parametros = {'f1_gp':evento['GP'], 'f1_sessao':nome}
+        if retorno:
+            parametros['r'] = retorno   # mantém o login: o link recarrega a página
+        destino = '?' + urlencode(parametros)
         acao = 'Ver resultado' if inicio <= instante else 'Ver sessão'
         linhas.append(f'<a class="{classe}" href="{escape(destino,quote=True)}" target="_self" aria-label="{escape(nome + " · " + acao,quote=True)}"><span class="race-session-name"><span aria-hidden="true">{icone}</span> {escape(nome)}{marcador}<small class="race-result">{acao} →</small></span><span class="race-day">{dias_semana[inicio.weekday()]}</span><time datetime="{inicio.isoformat()}">{inicio:%d/%m} <b>{inicio:%H:%M}</b></time></a>')
     contagem = contagem_largada(evento,instante)
@@ -1837,7 +1843,9 @@ def html_cartao_horarios(agora=None,gabaritos=None):
 
 
 def cartao_horarios_inicio(gabaritos=None):
-    st.markdown(html_cartao_horarios(gabaritos=gabaritos),unsafe_allow_html=True)
+    nome = participante_logado()
+    retorno = token_retorno(nome) if nome else None
+    st.markdown(html_cartao_horarios(gabaritos=gabaritos,retorno=retorno),unsafe_allow_html=True)
 
 
 # O relógio do servidor e o calendário cadastrado definem o fechamento dos palpites.
@@ -1995,6 +2003,45 @@ ESPERA_APOS_TENTATIVAS = timedelta(minutes=2)
 def participante_logado():
     nome = st.session_state.get('participante')
     return nome if nome in participantes else None
+
+
+# Links do cartão de horários recarregam a página, o que zera a sessão do Streamlit. Eles levam um passe curto e
+# assinado que devolve o login do próprio participante. O segredo vale enquanto o servidor estiver no ar; depois de
+# uma reinstalação os passes antigos deixam de valer e a pessoa só entra de novo pelo e-mail.
+SEGREDO_RETORNO = (configuracao('SEGREDO_SESSAO') or secrets.token_hex(32)).encode()
+VALIDADE_RETORNO = 3 * 3600
+
+
+def _assinatura_retorno(conteudo):
+    return hmac.new(SEGREDO_RETORNO, conteudo.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def token_retorno(nome, instante=None):
+    conteudo = base64.urlsafe_b64encode(f'{nome}|{int(instante if instante is not None else time.time())}'.encode()).decode().rstrip('=')
+    return f'{conteudo}.{_assinatura_retorno(conteudo)}'
+
+
+def participante_do_token(token, instante=None):
+    try:
+        conteudo, assinatura = str(token).rsplit('.', 1)
+        if not hmac.compare_digest(assinatura, _assinatura_retorno(conteudo)):
+            return None
+        nome, emitido = base64.urlsafe_b64decode(conteudo + '=' * (-len(conteudo) % 4)).decode().rsplit('|', 1)
+        idade = (instante if instante is not None else time.time()) - int(emitido)
+    except (ValueError, UnicodeDecodeError, TypeError):
+        return None
+    return nome if nome in participantes and 0 <= idade <= VALIDADE_RETORNO and emails_autorizados.get(nome, '').strip() else None
+
+
+def restaurar_login_do_link():
+    token = st.query_params.get('r')
+    if token is None:
+        return
+    del st.query_params['r']   # o passe sai da barra de endereço na hora
+    nome = participante_do_token(token)
+    if nome and not participante_logado():
+        st.session_state['participante'] = nome
+        st.session_state['participante_email'] = emails_autorizados[nome].strip()
 
 
 def sair_do_bolao():
@@ -4122,6 +4169,7 @@ def tela_formula1():
 
 def main():
     st.set_page_config(page_title='Bolão F1 2026 · Na disputa',page_icon='🏁',layout='wide',initial_sidebar_state='collapsed')
+    restaurar_login_do_link()
     aplicar_link_sessao_f1()
     nome = participante_logado()
     menu = cabecalho(nome)
