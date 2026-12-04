@@ -2565,6 +2565,31 @@ class FotosAdministradasTest(unittest.TestCase):
             self.assertTrue(app.salvar_foto_administrada('Palpiteiros','Rodolfo Brandão',self.conteudo))
             dados.assert_not_called();email.assert_not_called()
 
+    def test_imagem_de_equipe_grava_e_aparece_com_o_nome_da_fonte_f1(self):
+        uri=app.preparar_foto(self.conteudo)
+        atual=pd.DataFrame(columns=app.COLUNAS_FOTOS)
+        with patch.object(app,'_ler_dados_remotos',return_value=(atual,'sha')),patch.object(app,'_escrever_csv',return_value=True) as escrever:
+            app.salvar_foto_administrada('Equipes','Racing Bulls',self.conteudo)
+            df=escrever.call_args.args[1]
+            self.assertEqual(df[['Categoria','Nome']].values.tolist(),[['Equipes','Racing Bulls']])
+        with self.assertRaises(ValueError):app.salvar_foto_administrada('Equipes','Equipe inventada',self.conteudo)
+        self.assertEqual(app.nomes_galeria('Equipes')[:3],['Mercedes','Ferrari','Red Bull'])
+        # A fonte da F1 escreve "RB F1 Team", "Sauber", "Alpine F1 Team": todos encontram a imagem cadastrada.
+        fotos={('Equipes',app.chave_nome_foto('Racing Bulls')):uri,('Equipes',app.chave_nome_foto('Audi')):uri,
+               ('Equipes',app.chave_nome_foto('Alpine')):uri}
+        with patch.object(app,'carregar_fotos_personalizadas',return_value=fotos):
+            for nome_fonte in ('RB F1 Team','Sauber','Alpine F1 Team'):
+                self.assertIn('class="f1-team-logo"',app.simbolo_equipe_f1(nome_fonte,'ffffff'))
+            self.assertIn('class="f1-team-mini"',app.marca_equipe_f1('RB F1 Team','ffffff'))
+            # Sem imagem: continua o losango na cor da equipe.
+            self.assertIn('◈',app.simbolo_equipe_f1('Ferrari','e80020'))
+            self.assertIn('f1-team-dot',app.marca_equipe_f1('Ferrari','e80020'))
+            html=[]
+            with patch.object(app.st,'markdown',side_effect=lambda t,**k:html.append(t)),patch.object(app.st,'dataframe'):
+                app.tabela_equipes_f1([{'Posição':1,'Equipe':'RB F1 Team','Pontos':116,'Vitórias':0,'Nacionalidade':'Italian','Cor':'6692ff'},
+                                       {'Posição':2,'Equipe':'Ferrari','Pontos':100,'Vitórias':2,'Nacionalidade':'Italian','Cor':'e80020'}])
+            self.assertIn('f1-team-logo',html[0]); self.assertIn('◈',html[0])
+
     def test_restaurar_remove_apenas_foto_da_pessoa(self):
         atual=pd.DataFrame([{'Categoria':'Palpiteiros','Nome':'Rodolfo Brandão','Imagem':'foto','Atualizado_em':''},
                             {'Categoria':'Palpiteiros','Nome':'George Fleury','Imagem':'outra','Atualizado_em':''}])

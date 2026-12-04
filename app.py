@@ -779,10 +779,25 @@ MAX_UPLOAD_FOTO = 5 * 1024 * 1024
 def chave_nome_foto(nome):
     import unicodedata
     chave = ''.join(c for c in unicodedata.normalize('NFKD',str(nome)).casefold() if c.isalnum() and not unicodedata.combining(c))
-    return {'alexanderalbon':'alexalbon','andreakimiantonelli':'kimiantonelli'}.get(chave,chave)
+    return APELIDOS_FOTO.get(chave,chave)
+
+
+# Nomes alternativos: pilotos com nome longo e equipes como a fonte da F1 publica ("RB F1 Team", "Sauber"...).
+APELIDOS_FOTO = {
+    'alexanderalbon':'alexalbon','andreakimiantonelli':'kimiantonelli',
+    'rbf1team':'racingbulls','rb':'racingbulls','vcarb':'racingbulls','visacashapprb':'racingbulls','racingbullsf1team':'racingbulls',
+    'alpinef1team':'alpine','bwtalpinef1team':'alpine','haasf1team':'haas','moneygramhaasf1team':'haas','tgrhaasf1team':'haas',
+    'sauber':'audi','kicksauber':'audi','stakef1teamkicksauber':'audi','audif1team':'audi','redbullracing':'redbull',
+    'oracleredbullracing':'redbull','astonmartinf1team':'astonmartin','astonmartinaramcof1team':'astonmartin',
+    'cadillacf1team':'cadillac','mercedesamgpetronasf1team':'mercedes','mercedesamg':'mercedes','scuderiaferrari':'ferrari',
+    'scuderiaferrarihp':'ferrari','mclarenf1team':'mclaren','williamsracing':'williams','atlassianwilliamsracing':'williams',
+}
+CATEGORIAS_FOTO = ('Palpiteiros','Pilotos','Equipes')
 
 
 def nomes_galeria(categoria):
+    if categoria=='Equipes':
+        return [equipe for equipe,_ in ORDEM_EQUIPES_PALPITE]
     return participantes if categoria=='Palpiteiros' else [p for p in pilotos if p and p!='Nenhum / Outro']
 
 
@@ -824,7 +839,7 @@ def carregar_fotos_personalizadas():
             raise ValueError('Cadastro de fotos inválido.')
         return {(r['Categoria'],chave_nome_foto(r['Nome'])):r['Imagem']
                 for r in df.fillna('').to_dict('records')
-                if r['Categoria'] in ('Pilotos','Palpiteiros') and isinstance(r['Imagem'],str)
+                if r['Categoria'] in CATEGORIAS_FOTO and isinstance(r['Imagem'],str)
                 and r['Imagem'].startswith('data:image/jpeg;base64,')}
     except (urllib.error.URLError,OSError,ValueError,KeyError):
         logger.warning('Fotos personalizadas indisponíveis; mantendo as imagens padrão.')
@@ -836,8 +851,8 @@ def foto_personalizada(categoria,nome):
 
 
 def salvar_foto_administrada(categoria,nome,conteudo=None):
-    if categoria not in ('Pilotos','Palpiteiros') or nome not in nomes_galeria(categoria):
-        raise ValueError('Selecione um piloto ou palpiteiro cadastrado.')
+    if categoria not in CATEGORIAS_FOTO or nome not in nomes_galeria(categoria):
+        raise ValueError('Selecione um piloto, palpiteiro ou equipe cadastrado.')
     imagem = preparar_foto(conteudo) if conteudo is not None else None
     def atualizar(df):
         if not df.empty and not set(COLUNAS_FOTOS).issubset(df.columns):
@@ -873,24 +888,34 @@ def acao_foto_admin(categoria,nome,chave_upload,restaurar=False):
         mensagem = str(erro) if isinstance(erro,ValueError) else 'Não foi possível salvar a foto. Confira a conexão e a permissão de gravação no repositório.'
         st.session_state['aviso_foto'] = ('error',mensagem)
         return
-    mensagem = f'Imagem padrão de {nome} restaurada.' if restaurar else f'Foto de {nome} atualizada.'
+    if categoria=='Equipes':
+        mensagem = f'Imagem da {nome} removida.' if restaurar else f'Imagem da {nome} atualizada.'
+    else:
+        mensagem = f'Imagem padrão de {nome} restaurada.' if restaurar else f'Foto de {nome} atualizada.'
     st.session_state['aviso_foto'] = ('success',mensagem)
 
 
 def admin_fotos():
     secao('FOTOS DO BOLÃO','Gerenciar fotos')
-    st.caption('Cadastre ou substitua fotos. As alterações ficam salvas no repositório e aparecem nos cartões, rankings e na aba Fórmula 1.')
+    st.caption('Cadastre ou substitua fotos e imagens das equipes. As alterações ficam salvas no repositório e aparecem nos cartões, rankings e na aba Fórmula 1.')
     aviso = st.session_state.pop('aviso_foto',None)
     if aviso:
         {'success':st.success,'warning':st.warning,'error':st.error}[aviso[0]](aviso[1])
-    categoria = st.radio('Quem deseja atualizar?',['Palpiteiros','Pilotos'],horizontal=True,key='fotos_categoria')
+    categoria = st.radio('Quem deseja atualizar?',list(CATEGORIAS_FOTO),horizontal=True,key='fotos_categoria')
     nome = st.selectbox('Selecione o nome',nomes_galeria(categoria),key='fotos_nome_'+categoria)
     atual = foto_personalizada(categoria,nome)
     if categoria=='Palpiteiros':
         st.markdown(avatar_html(nome),unsafe_allow_html=True)
+    elif categoria=='Equipes':
+        if atual:
+            st.image(atual,width=96)
+        st.caption('Aparece no lugar do losango colorido em Fórmula 1 → Construtores e ao lado da equipe em Pilotos. Prefira imagem quadrada; fundo transparente vira azul-escuro.')
     else:
         exibir_foto_piloto(nome)
-    st.caption('Foto personalizada cadastrada.' if atual else 'Sem foto personalizada: usando a imagem padrão, quando disponível.')
+    if categoria=='Equipes':
+        st.caption('Imagem cadastrada.' if atual else 'Sem imagem: aparece o losango na cor da equipe.')
+    else:
+        st.caption('Foto personalizada cadastrada.' if atual else 'Sem foto personalizada: usando a imagem padrão, quando disponível.')
     chave_upload = 'upload_foto_'+categoria+'_'+nome
     arquivo = st.file_uploader('Nova foto · JPG, PNG ou WEBP · até 5 MB',type=['jpg','jpeg','png','webp'],key=chave_upload)
     if arquivo is not None:
@@ -899,7 +924,7 @@ def admin_fotos():
         except ValueError as erro:
             st.warning(str(erro))
     st.button('Salvar foto',use_container_width=True,on_click=acao_foto_admin,args=(categoria,nome,chave_upload))
-    st.button('Restaurar imagem padrão',disabled=not bool(atual),key='restaurar_foto_'+categoria+'_'+nome,
+    st.button('Remover imagem' if categoria=='Equipes' else 'Restaurar imagem padrão',disabled=not bool(atual),key='restaurar_foto_'+categoria+'_'+nome,
               on_click=acao_foto_admin,args=(categoria,nome,chave_upload,True))
 
 
@@ -1416,12 +1441,14 @@ def estilo_paddock():
 .f1-constructor-list {background:#132034; border:1px solid #334763; border-radius:16px; overflow:hidden; margin:18px 0;}
 .f1-constructor {display:flex; align-items:center; gap:16px; padding:20px; border-bottom:1px solid #2c4059;}
 .f1-constructor:last-child {border-bottom:0;} .f1-team-symbol {font-size:32px; width:40px; text-align:center;}
+.f1-team-logo {width:40px; height:40px; flex:none; object-fit:contain; border-radius:9px; background:#172235;}
+.f1-team-mini {width:20px; height:20px; object-fit:contain; border-radius:5px; vertical-align:middle; margin-right:8px;}
 .f1-constructor-name {flex:1;} .f1-constructor-name strong {display:block; font-size:15px;}
 .f1-constructor-name small {display:block; font-size:10px; color:#91adce; margin-top:5px;}
 .f1-team-bar {width:23%; height:7px; border-radius:6px; background:#23334a; overflow:hidden;}
 .f1-team-bar>span {display:block; height:100%; border-radius:6px;}
 .f1-constructor>b {min-width:75px; text-align:right; font-size:23px;} .f1-constructor>b small {font-size:10px; font-weight:400; color:#9cb0ce;}
-@media(max-width:640px) {.f1-leader {min-height:285px;} .f1-table {font-size:11px;} .f1-constructor {padding:15px 11px; gap:10px;} .f1-team-bar {display:none;} .f1-team-symbol {width:27px; font-size:25px;} .f1-constructor-name strong {font-size:13px;} .f1-constructor>b {font-size:19px; min-width:60px;} }
+@media(max-width:640px) {.f1-leader {min-height:285px;} .f1-table {font-size:11px;} .f1-constructor {padding:15px 11px; gap:10px;} .f1-team-bar {display:none;} .f1-team-symbol {width:27px; font-size:25px;} .f1-team-logo {width:30px; height:30px;} .f1-constructor-name strong {font-size:13px;} .f1-constructor>b {font-size:19px; min-width:60px;} }
 /* Programação do próximo fim de semana, em Brasília */
 .race-weekend {display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.45fr); gap:30px; padding:28px; margin:18px 0 28px; border:1px solid #533840; border-radius:20px; background:radial-gradient(ellipse at top left,#5a181f55,transparent 60%),linear-gradient(130deg,#201521,#111c2e);}
 .race-top {display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:19px;}
@@ -3749,12 +3776,26 @@ def tabela_pilotos_f1(registros,fotos):
     linhas = []
     for r in filtrados:
         cor = cor_equipe_f1(r)
-        linhas.append(f'<tr><td class="f1-pos">{int(r["Posição"])}</td><td><div class="f1-driver-name">{avatar_piloto_f1(r,fotos)}<div><strong>{escape(r["Piloto"])}</strong><small>#{escape(str(r["Número"]))} · {escape(r["Nacionalidade"])}</small></div></div></td><td><span class="f1-team-dot" style="background:#{cor}"></span>{escape(r["Equipe"])}</td><td>{r["Vitórias"]}</td><td class="f1-points">{pontos_publicos_f1(r["Pontos"])}</td><td>{pontos_publicos_f1(lider-r["Pontos"])}</td></tr>')
+        linhas.append(f'<tr><td class="f1-pos">{int(r["Posição"])}</td><td><div class="f1-driver-name">{avatar_piloto_f1(r,fotos)}<div><strong>{escape(r["Piloto"])}</strong><small>#{escape(str(r["Número"]))} · {escape(r["Nacionalidade"])}</small></div></div></td><td>{marca_equipe_f1(r["Equipe"],cor)}{escape(r["Equipe"])}</td><td>{r["Vitórias"]}</td><td class="f1-points">{pontos_publicos_f1(r["Pontos"])}</td><td>{pontos_publicos_f1(lider-r["Pontos"])}</td></tr>')
     st.markdown('<div class="f1-table-wrap"><table class="f1-table"><thead><tr><th>Pos.</th><th>Piloto</th><th>Equipe</th><th>Vitórias</th><th>Pontos</th><th>Distância do líder</th></tr></thead><tbody>'+''.join(linhas)+'</tbody></table></div>',unsafe_allow_html=True)
     st.caption('A posição segue a fonte, inclusive os critérios de desempate da F1. Fotos conforme disponibilidade; sem imagem, aparecem as iniciais.')
     with st.expander('Ver classificação em tabela para consulta'):
         df = pd.DataFrame(filtrados)
         st.dataframe(df[['Posição','Piloto','Número','Equipe','Nacionalidade','Pontos','Vitórias']],use_container_width=True,hide_index=True)
+
+
+def simbolo_equipe_f1(equipe,cor):
+    imagem = foto_personalizada('Equipes',equipe)
+    if imagem:
+        return f'<img class="f1-team-logo" src="{imagem}" alt="{escape(equipe)}">'
+    return f'<span class="f1-team-symbol" style="color:#{cor}">◈</span>'
+
+
+def marca_equipe_f1(equipe,cor):
+    imagem = foto_personalizada('Equipes',equipe)
+    if imagem:
+        return f'<img class="f1-team-mini" src="{imagem}" alt="">'
+    return f'<span class="f1-team-dot" style="background:#{cor}"></span>'
 
 
 def tabela_equipes_f1(registros):
@@ -3766,7 +3807,7 @@ def tabela_equipes_f1(registros):
     for r in registros:
         cor = cor_equipe_f1(r)
         largura = min(100,100*r['Pontos']/maior)
-        linhas.append(f'<div class="f1-constructor"><span class="f1-pos">{int(r["Posição"]):02d}</span><span class="f1-team-symbol" style="color:#{cor}">◈</span><div class="f1-constructor-name"><strong>{escape(r["Equipe"])}</strong><small>{r["Vitórias"]} vitórias · {escape(r["Nacionalidade"])}</small></div><div class="f1-team-bar"><span style="width:{largura:.2f}%;background:#{cor}"></span></div><b>{pontos_publicos_f1(r["Pontos"])} <small>pts</small></b></div>')
+        linhas.append(f'<div class="f1-constructor"><span class="f1-pos">{int(r["Posição"]):02d}</span>{simbolo_equipe_f1(r['Equipe'],cor)}<div class="f1-constructor-name"><strong>{escape(r["Equipe"])}</strong><small>{r["Vitórias"]} vitórias · {escape(r["Nacionalidade"])}</small></div><div class="f1-team-bar"><span style="width:{largura:.2f}%;background:#{cor}"></span></div><b>{pontos_publicos_f1(r["Pontos"])} <small>pts</small></b></div>')
     st.markdown('<div class="f1-constructor-list">'+''.join(linhas)+'</div>',unsafe_allow_html=True)
     st.dataframe(pd.DataFrame(registros)[['Posição','Equipe','Pontos','Vitórias','Nacionalidade']],use_container_width=True,hide_index=True)
 
