@@ -3807,7 +3807,7 @@ def tabela_equipes_f1(registros):
     for r in registros:
         cor = cor_equipe_f1(r)
         largura = min(100,100*r['Pontos']/maior)
-        linhas.append(f'<div class="f1-constructor"><span class="f1-pos">{int(r["Posição"]):02d}</span>{simbolo_equipe_f1(r['Equipe'],cor)}<div class="f1-constructor-name"><strong>{escape(r["Equipe"])}</strong><small>{r["Vitórias"]} vitórias · {escape(r["Nacionalidade"])}</small></div><div class="f1-team-bar"><span style="width:{largura:.2f}%;background:#{cor}"></span></div><b>{pontos_publicos_f1(r["Pontos"])} <small>pts</small></b></div>')
+        linhas.append(f'<div class="f1-constructor"><span class="f1-pos">{int(r["Posição"]):02d}</span>{simbolo_equipe_f1(r["Equipe"],cor)}<div class="f1-constructor-name"><strong>{escape(r["Equipe"])}</strong><small>{r["Vitórias"]} vitórias · {escape(r["Nacionalidade"])}</small></div><div class="f1-team-bar"><span style="width:{largura:.2f}%;background:#{cor}"></span></div><b>{pontos_publicos_f1(r["Pontos"])} <small>pts</small></b></div>')
     st.markdown('<div class="f1-constructor-list">'+''.join(linhas)+'</div>',unsafe_allow_html=True)
     st.dataframe(pd.DataFrame(registros)[['Posição','Equipe','Pontos','Vitórias','Nacionalidade']],use_container_width=True,hide_index=True)
 
