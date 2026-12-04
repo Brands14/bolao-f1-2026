@@ -2005,11 +2005,24 @@ def participante_logado():
     return nome if nome in participantes else None
 
 
-# Links do cartão de horários recarregam a página, o que zera a sessão do Streamlit. Eles levam um passe curto e
-# assinado que devolve o login do próprio participante. O segredo vale enquanto o servidor estiver no ar; depois de
-# uma reinstalação os passes antigos deixam de valer e a pessoa só entra de novo pelo e-mail.
-SEGREDO_RETORNO = (configuracao('SEGREDO_SESSAO') or secrets.token_hex(32)).encode()
-VALIDADE_RETORNO = 3 * 3600
+# Toda página recarregada (link do cartão de horários, voltar do navegador, atualizar, reabrir a aba) é uma sessão
+# nova do Streamlit, sem login. Um passe assinado devolve o login do próprio participante:
+#  - nos links do cartão ele vai no endereço e sai da barra assim que a página abre;
+#  - "lembrar neste aparelho": fica num cookie do navegador, que volta sozinho a cada página recarregada.
+# O segredo vem de SEGREDO_SESSAO ou, se não houver, é derivado do GITHUB_TOKEN (só o servidor conhece), para
+# continuar valendo depois de uma reinstalação. Sem nenhum dos dois, vale só enquanto o servidor estiver no ar.
+_BASE_SEGREDO = configuracao('SEGREDO_SESSAO') or (('retorno-bolao|' + GITHUB_TOKEN) if GITHUB_TOKEN else secrets.token_hex(32))
+SEGREDO_RETORNO = hashlib.sha256(_BASE_SEGREDO.encode()).digest()
+VALIDADE_RETORNO = 7 * 24 * 3600
+CHAVE_LEMBRETE = 'bolao_f1_login'
+
+
+def _cookie_lembrete():
+    try:
+        valor = st.context.cookies.get(CHAVE_LEMBRETE)
+    except (AttributeError, RuntimeError, KeyError):   # Streamlit antigo ou fora de uma sessão
+        return None
+    return valor if isinstance(valor, str) and valor else None
 
 
 def _assinatura_retorno(conteudo):
@@ -2035,18 +2048,51 @@ def participante_do_token(token, instante=None):
 
 def restaurar_login_do_link():
     token = st.query_params.get('r')
-    if token is None:
+    if token is not None:
+        del st.query_params['r']   # o passe sai da barra de endereço na hora
+    elif not participante_logado() and not st.session_state.get('saiu'):
+        token = _cookie_lembrete()   # depois de "Sair" o cookie antigo desta sessão não vale mais
+    if not token:
         return
-    del st.query_params['r']   # o passe sai da barra de endereço na hora
     nome = participante_do_token(token)
-    if nome and not participante_logado():
+    if nome is None:
+        st.session_state['limpar_lembrete'] = True   # passe vencido ou inválido: apaga do aparelho, sem repetir
+        return
+    if not participante_logado():
         st.session_state['participante'] = nome
         st.session_state['participante_email'] = emails_autorizados[nome].strip()
 
 
+def script_lembrete(token=None, limpar=False):
+    """Grava ou apaga o cookie do passe no navegador (quadro invisível, mesma origem do app)."""
+    return f'''<script>
+(function () {{
+  try {{
+    const d = window.parent.document, chave = {json.dumps(CHAVE_LEMBRETE)}, token = {json.dumps(token)}, limpar = {json.dumps(bool(limpar))};
+    const seguro = window.parent.location.protocol === 'https:' ? '; Secure' : '';
+    if (limpar) {{ d.cookie = chave + '=; Path=/; Max-Age=0; SameSite=Lax' + seguro; return; }}
+    if (token) {{ d.cookie = chave + '=' + token + '; Path=/; Max-Age={VALIDADE_RETORNO}; SameSite=Lax' + seguro; }}
+  }} catch (e) {{}}
+}})();
+</script>'''
+
+
+def sincronizar_lembrete(nome):
+    import streamlit.components.v1 as componentes
+    if nome:
+        if st.session_state.get('lembrete_gravado') != nome:   # uma vez por sessão basta (o passe vale 7 dias)
+            componentes.html(script_lembrete(token=token_retorno(nome)), height=0)
+            st.session_state['lembrete_gravado'] = nome
+        return
+    if st.session_state.pop('limpar_lembrete', False):
+        componentes.html(script_lembrete(limpar=True), height=0)
+
+
 def sair_do_bolao():
-    for chave in ('participante', 'participante_email', 'navegacao'):
+    for chave in ('participante', 'participante_email', 'navegacao', 'lembrete_gravado'):
         st.session_state.pop(chave, None)
+    st.session_state['limpar_lembrete'] = True   # "Sair" também esquece este aparelho
+    st.session_state['saiu'] = True
 
 
 def participante_pelo_email(informado):
@@ -4172,6 +4218,7 @@ def main():
     restaurar_login_do_link()
     aplicar_link_sessao_f1()
     nome = participante_logado()
+    sincronizar_lembrete(nome)
     menu = cabecalho(nome)
     if nome is None:
         tela_entrada()

@@ -360,6 +360,45 @@ class InterfaceTest(unittest.TestCase):
         cartao=next(m.value for m in anonimo.markdown if '<section class="race-weekend"' in m.value)
         self.assertNotIn('r=',re.search(r'href="(\?[^"]+)"',cartao).group(1))
 
+    def quadros(self,at):
+        return [no.proto.srcdoc for no in at.get('iframe')]
+
+    def test_lembra_o_login_no_aparelho_e_esquece_ao_sair(self):
+        import re
+        self.run_ok()
+        # Logado: o passe do próprio participante vai para um cookie do navegador, uma vez por sessão.
+        gravar=[q for q in self.quadros(self.at) if 'd.cookie' in q and 'limpar = false' in q]
+        self.assertTrue(gravar)
+        passe=re.search(r'token = "([^"]+)"',gravar[0]).group(1)
+        self.assertEqual(app.participante_do_token(passe),'Rodolfo Brandão')
+        self.assertIn(f'Max-Age={app.VALIDADE_RETORNO}',gravar[0])
+        self.ir_para('Classificação')
+        self.assertNotIn(passe,''.join(self.quadros(self.at)))
+        # Voltar, atualizar ou reabrir a aba: sessão nova, e o navegador manda o cookie sozinho.
+        with patch.object(app,'_cookie_lembrete',return_value=passe):
+            novo=AppTest.from_file(self.at._script_path,default_timeout=10);novo.run()
+            self.assertFalse(novo.exception)
+            self.assertEqual(novo.session_state['participante'],'Rodolfo Brandão')
+            self.assertEqual(novo.session_state['participante_email'],app.emails_autorizados['Rodolfo Brandão'])
+            self.assertEqual(novo.radio(key='navegacao').value,'Início')
+            # Sair esquece o aparelho e não volta a entrar com o cookie antigo desta mesma aba.
+            next(b for b in novo.button if b.key=='sair').click();novo.run()
+            self.assertNotIn('participante',novo.session_state)
+            self.assertTrue(any('limpar = true' in q for q in self.quadros(novo)))
+            novo.run()
+            self.assertNotIn('participante',novo.session_state)
+            self.assertTrue(any(t.key=='entrada_email' for t in novo.text_input))
+        # Sem cookie: tela do e-mail, sem nenhum script de cookie.
+        vazio=AppTest.from_file(self.at._script_path,default_timeout=10);vazio.run()
+        self.assertNotIn('participante',vazio.session_state)
+        self.assertFalse(any('d.cookie' in q for q in self.quadros(vazio)))
+        # Cookie vencido ou adulterado: não entra e o cookie é apagado.
+        for ruim in (app.token_retorno('Rodolfo Brandão',app.time.time()-app.VALIDADE_RETORNO-60),passe[:-2]+'zz'):
+            with patch.object(app,'_cookie_lembrete',return_value=ruim):
+                velho=AppTest.from_file(self.at._script_path,default_timeout=10);velho.run()
+            self.assertNotIn('participante',velho.session_state)
+            self.assertTrue(any('limpar = true' in q for q in self.quadros(velho)))
+
     def entrar_como(self,nome):
         self.at.session_state['participante']=nome
         self.at.session_state['participante_email']=app.emails_autorizados[nome]
