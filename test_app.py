@@ -661,6 +661,17 @@ class InterfaceTest(unittest.TestCase):
         self.assertEqual(len(self.at.get('image')),1)                                  # prévia do pódio
         self.assertTrue(any(b.proto.label=='⬇️ Baixar a imagem' for b in self.at.get('download_button')))
 
+    def test_botao_do_manual_em_pdf_na_barra_lateral(self):
+        pdf=Path(self.temp.name)/'Manual_Palpites_2027.pdf';pdf.write_bytes(b'%PDF-1.7 manual de teste')
+        with patch.object(app,'ARQUIVO_MANUAL_PDF',pdf):
+            self.run_ok()
+            botoes=[b for b in self.at.get('download_button') if b.proto.label=='📘 Baixar o manual completo (PDF)']
+            self.assertEqual(len(botoes),1)
+        # Sem o arquivo no repositório, o botão simplesmente não aparece (o app não quebra).
+        with patch.object(app,'ARQUIVO_MANUAL_PDF',Path(self.temp.name)/'nao_existe.pdf'):
+            self.run_ok()
+            self.assertFalse([b for b in self.at.get('download_button') if 'manual' in b.proto.label])
+
     def test_passe_de_retorno_assinado_e_com_validade(self):
         agora=1_800_000_000
         passe=app.token_retorno('Rodolfo Brandão',agora)

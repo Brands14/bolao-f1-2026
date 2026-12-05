@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from html import escape
+from pathlib import Path
 from urllib.parse import quote, urlencode
 
 import pandas as pd
@@ -1275,8 +1276,27 @@ def metas_mapa_ultrapassagens(mapa,usuario,teto):
     return missoes
 
 
+ARQUIVO_MANUAL_PDF = Path(__file__).resolve().parent / 'assets' / 'Manual_Palpites_2027.pdf'
+
+
+@st.cache_data(show_spinner=False)
+def _bytes_manual_pdf(caminho, alterado_em):
+    return Path(caminho).read_bytes()
+
+
+def botao_manual_pdf():
+    """Baixar o manual completo. O PDF fica no repositório, em assets/; sem o arquivo, o botão não aparece."""
+    try:
+        dados = _bytes_manual_pdf(str(ARQUIVO_MANUAL_PDF), ARQUIVO_MANUAL_PDF.stat().st_mtime)
+    except OSError:
+        return
+    st.download_button('📘 Baixar o manual completo (PDF)', dados, file_name=ARQUIVO_MANUAL_PDF.name,
+                       mime='application/pdf', use_container_width=True, key='baixar_manual')
+
+
 def manual_pontuacao():
     st.markdown('### 🏁 Manual do palpiteiro')
+    botao_manual_pdf()
     st.caption('Pontos por acerto exato · mesmas regras do seu bolão')
     with st.expander('⏱️ Pole position',expanded=True):
         st.markdown('**Classificação principal: 100 pontos**\n\n**Qualy Sprint: 100 pontos**')
