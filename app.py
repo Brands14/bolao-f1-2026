@@ -877,10 +877,8 @@ def salvar_foto_administrada(categoria,nome,conteudo=None):
 
 
 def acao_foto_admin(categoria,nome,chave_upload,restaurar=False):
-    senha = st.session_state.get('senha_admin','')
-    esperada = configuracao('SENHA_ADMIN',SENHA_ADMIN_LEGADA)
-    if not senha or not hmac.compare_digest(senha.encode(),esperada.encode()):
-        st.session_state['aviso_foto'] = ('error','Autentique-se como administrador para alterar fotos.')
+    if not admin_liberado():
+        st.session_state['aviso_foto'] = ('error','Só administradores podem alterar fotos.')
         return
     arquivo = st.session_state.get(chave_upload)
     if not restaurar and arquivo is None:
@@ -1617,7 +1615,10 @@ def cabecalho(nome=None):
     st.markdown(f'<div class="brand"><div class="brand-left">{marca}<div class="brand-name">BOLÃO 2026<small>SEU PALPITE. SUA DISPUTA.</small></div></div>{usuario}</div>', unsafe_allow_html=True)
     if nome is None:
         return None
-    return st.radio('Navegação', MENU_PRINCIPAL, horizontal=True, label_visibility='collapsed', key='navegacao')
+    opcoes = menu_do_participante(nome)
+    if st.session_state.get('navegacao') not in opcoes:
+        st.session_state.pop('navegacao', None)   # ex.: aba Administrador guardada numa sessão de outra pessoa
+    return st.radio('Navegação', opcoes, horizontal=True, label_visibility='collapsed', key='navegacao')
 
 
 def hero(titulo, descricao, etiqueta='TEMPORADA 2026'):
@@ -2023,6 +2024,24 @@ def ativar_relogio_prazos():
 
 # ── Entrada do palpiteiro (nome + e-mail cadastrado) e tela de Início ──
 MENU_PRINCIPAL = ['Início', 'Palpitar', 'Classificação', 'Fórmula 1', 'Meus palpites', 'Administrador']
+# Quem entra com o e-mail de um destes participantes vê a aba Administrador e entra nela sem senha.
+# Para trocar sem mexer no código: variável ADMINISTRADORES no Render, com os nomes separados por vírgula.
+ADMINISTRADORES_PADRAO = ('Rodolfo Brandão', 'Fabrício Abe')
+
+
+def administradores():
+    lista = str(configuracao('ADMINISTRADORES', '') or '').strip()
+    nomes = [n.strip() for n in lista.split(',') if n.strip()] if lista else list(ADMINISTRADORES_PADRAO)
+    return {n for n in nomes if n in participantes}
+
+
+def eh_administrador(nome=None):
+    nome = participante_logado() if nome is None else nome
+    return bool(nome) and nome in administradores()
+
+
+def menu_do_participante(nome):
+    return MENU_PRINCIPAL if eh_administrador(nome) else [m for m in MENU_PRINCIPAL if m != 'Administrador']
 MAX_TENTATIVAS_ENTRADA = 5
 ESPERA_APOS_TENTATIVAS = timedelta(minutes=2)
 
@@ -2042,11 +2061,12 @@ _BASE_SEGREDO = configuracao('SEGREDO_SESSAO') or (('retorno-bolao|' + GITHUB_TO
 SEGREDO_RETORNO = hashlib.sha256(_BASE_SEGREDO.encode()).digest()
 VALIDADE_RETORNO = 7 * 24 * 3600
 CHAVE_LEMBRETE = 'bolao_f1_login'
+CHAVE_ADMIN = 'bolao_f1_admin'   # senha do administrador já confirmada neste aparelho
 
 
-def _cookie_lembrete():
+def _cookie_lembrete(chave=CHAVE_LEMBRETE):
     try:
-        valor = st.context.cookies.get(CHAVE_LEMBRETE)
+        valor = st.context.cookies.get(chave)
     except (AttributeError, RuntimeError, KeyError):   # Streamlit antigo ou fora de uma sessão
         return None
     return valor if isinstance(valor, str) and valor else None
@@ -2061,16 +2081,31 @@ def token_retorno(nome, instante=None):
     return f'{conteudo}.{_assinatura_retorno(conteudo)}'
 
 
-def participante_do_token(token, instante=None):
+def _conteudo_do_token(token, instante=None):
+    """Texto assinado dentro do passe, se a assinatura confere e ele está na validade; senão None."""
     try:
         conteudo, assinatura = str(token).rsplit('.', 1)
         if not hmac.compare_digest(assinatura, _assinatura_retorno(conteudo)):
             return None
-        nome, emitido = base64.urlsafe_b64decode(conteudo + '=' * (-len(conteudo) % 4)).decode().rsplit('|', 1)
+        texto, emitido = base64.urlsafe_b64decode(conteudo + '=' * (-len(conteudo) % 4)).decode().rsplit('|', 1)
         idade = (instante if instante is not None else time.time()) - int(emitido)
     except (ValueError, UnicodeDecodeError, TypeError):
         return None
-    return nome if nome in participantes and 0 <= idade <= VALIDADE_RETORNO and emails_autorizados.get(nome, '').strip() else None
+    return texto if 0 <= idade <= VALIDADE_RETORNO else None
+
+
+def participante_do_token(token, instante=None):
+    nome = _conteudo_do_token(token, instante)
+    return nome if nome in participantes and emails_autorizados.get(nome, '').strip() else None
+
+
+def token_admin(nome, instante=None):
+    return token_retorno(f'admin:{nome}', instante)
+
+
+def admin_do_token(token, nome, instante=None):
+    """True se o passe confirma a senha de administrador para ESTA pessoa (um passe de outra não serve)."""
+    return bool(nome) and _conteudo_do_token(token, instante) == f'admin:{nome}'
 
 
 def restaurar_login_do_link():
@@ -2090,12 +2125,12 @@ def restaurar_login_do_link():
         st.session_state['participante_email'] = emails_autorizados[nome].strip()
 
 
-def script_lembrete(token=None, limpar=False):
+def script_lembrete(token=None, limpar=False, chave=CHAVE_LEMBRETE):
     """Grava ou apaga o cookie do passe no navegador (quadro invisível, mesma origem do app)."""
     return f'''<script>
 (function () {{
   try {{
-    const d = window.parent.document, chave = {json.dumps(CHAVE_LEMBRETE)}, token = {json.dumps(token)}, limpar = {json.dumps(bool(limpar))};
+    const d = window.parent.document, chave = {json.dumps(chave)}, token = {json.dumps(token)}, limpar = {json.dumps(bool(limpar))};
     const seguro = window.parent.location.protocol === 'https:' ? '; Secure' : '';
     if (limpar) {{ d.cookie = chave + '=; Path=/; Max-Age=0; SameSite=Lax' + seguro; return; }}
     if (token) {{ d.cookie = chave + '=' + token + '; Path=/; Max-Age={VALIDADE_RETORNO}; SameSite=Lax' + seguro; }}
@@ -2113,10 +2148,30 @@ def sincronizar_lembrete(nome):
         return
     if st.session_state.pop('limpar_lembrete', False):
         componentes.html(script_lembrete(limpar=True), height=0)
+        componentes.html(script_lembrete(limpar=True, chave=CHAVE_ADMIN), height=0)
+
+
+def admin_liberado(nome=None):
+    """Administrador com a senha confirmada nesta sessão ou neste aparelho (cookie de até 7 dias)."""
+    nome = participante_logado() if nome is None else nome
+    if not eh_administrador(nome):
+        return False
+    if st.session_state.get('admin_liberado') == nome:
+        return True
+    if not st.session_state.get('saiu') and admin_do_token(_cookie_lembrete(CHAVE_ADMIN), nome):
+        st.session_state['admin_liberado'] = nome
+        return True
+    return False
+
+
+def liberar_admin(nome):
+    import streamlit.components.v1 as componentes
+    st.session_state['admin_liberado'] = nome
+    componentes.html(script_lembrete(token=token_admin(nome), chave=CHAVE_ADMIN), height=0)
 
 
 def sair_do_bolao():
-    for chave in ('participante', 'participante_email', 'navegacao', 'lembrete_gravado'):
+    for chave in ('participante', 'participante_email', 'navegacao', 'lembrete_gravado', 'admin_liberado'):
         st.session_state.pop(chave, None)
     st.session_state['limpar_lembrete'] = True   # "Sair" também esquece este aparelho
     st.session_state['saiu'] = True
@@ -3572,14 +3627,24 @@ GRUPOS_ADMIN = {
 
 def tela_admin():
     hero('Direção de prova.', 'Gerencie os palpites, homologue os resultados e acompanhe os registros do campeonato.', 'ÁREA ADMINISTRATIVA')
-    senha = st.text_input('Senha do diretor de prova',type='password',key='senha_admin')
-    esperada = configuracao('SENHA_ADMIN',SENHA_ADMIN_LEGADA)
-    if not senha:
+    # Só administradores chegam aqui (a aba nem aparece para os outros). A senha é pedida uma vez por aparelho.
+    nome = participante_logado()
+    if not eh_administrador(nome):
+        st.error('Área restrita aos administradores do bolão.')
         return
-    if not hmac.compare_digest(senha.encode(),esperada.encode()):
-        st.error('Senha de administrador incorreta.')
-        return
-    st.caption('Painel administrativo · acesso autorizado')
+    if not admin_liberado(nome):
+        with st.form('senha_admin_form'):
+            senha = st.text_input('Senha do diretor de prova', type='password', key='senha_admin')
+            confirmar = st.form_submit_button('Entrar no painel', type='primary', use_container_width=True)
+        st.caption('Pedida uma vez neste aparelho: fica lembrada por 7 dias, ou até você tocar em Sair.')
+        if not confirmar:
+            return
+        esperada = configuracao('SENHA_ADMIN', SENHA_ADMIN_LEGADA)
+        if not senha or not hmac.compare_digest(senha.encode(), esperada.encode()):
+            st.error('Senha de administrador incorreta.')
+            return
+        liberar_admin(nome)
+    st.caption(f'Painel administrativo · {nome}')
     # Dois níveis (área e painel) no lugar de nove opções numa fileira; o radio executa só a seção ativa.
     area = st.radio('Área',list(GRUPOS_ADMIN),horizontal=True,key='admin_grupo',label_visibility='collapsed')
     painel = st.radio('Painel',GRUPOS_ADMIN[area],horizontal=True,key=f'admin_painel_{area}',label_visibility='collapsed')
@@ -4268,7 +4333,8 @@ def main():
     try:
         {'Início':lambda: tela_inicio(nome),'Palpitar':lambda: tela_enviar(nome),
          'Classificação':tela_classificacoes,'Fórmula 1':tela_formula1,
-         'Meus palpites':lambda: tela_meus_palpites(nome),'Administrador':tela_admin}[menu]()
+         'Meus palpites':lambda: tela_meus_palpites(nome),
+         'Administrador':tela_admin if eh_administrador(nome) else (lambda: None)}[menu]()
     except (urllib.error.URLError, OSError, ValueError, KeyError):
         logger.exception('Falha ao carregar tela')
         st.error('Não foi possível carregar os dados. Verifique a conexão, a configuração de acesso e as colunas dos CSVs e tente atualizar.')

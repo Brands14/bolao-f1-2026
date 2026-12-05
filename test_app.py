@@ -399,9 +399,14 @@ class InterfaceTest(unittest.TestCase):
             self.assertNotIn('participante',velho.session_state)
             self.assertTrue(any('limpar = true' in q for q in self.quadros(velho)))
 
-    def entrar_como(self,nome):
+    def entrar_como(self,nome,senha_admin_confirmada=True):
         self.at.session_state['participante']=nome
         self.at.session_state['participante_email']=app.emails_autorizados[nome]
+        # Por padrão simula um aparelho onde o administrador já confirmou a senha (lembrada por 7 dias).
+        if senha_admin_confirmada and app.eh_administrador(nome):
+            self.at.session_state['admin_liberado']=nome
+        elif 'admin_liberado' in self.at.session_state:
+            del self.at.session_state['admin_liberado']
 
     def ir_para(self,menu):
         self.at.radio(key='navegacao').set_value(menu);self.run_ok()
@@ -449,16 +454,17 @@ class InterfaceTest(unittest.TestCase):
         p1=next(x for x in self.at.selectbox if x.label.startswith('1º colocado'))
         self.assertEqual(p1.value,'')
         self.assertFalse(any(s.key=='usuario_enviar' for s in self.at.selectbox))   # não dá mais para escolher outro nome
-        for menu in ['Início','Meus palpites','Classificação','Administrador']:
+        for menu in ['Início','Meus palpites','Classificação']:
             self.ir_para(menu)
-        self.at.text_input[0].set_value(app.SENHA_ADMIN_LEGADA);self.run_ok()
+        self.entrar_como('Rodolfo Brandão');self.run_ok()
+        self.ir_para('Administrador')   # administrador entra sem senha
         for painel in ['Histórico','Homologar resultado','Gabaritos salvos','Excluir registro','Auditoria e edição']:
             self.abrir_painel(painel)
 
     def test_sprint_admin_e_gabarito(self):
         self.run_ok()
         self.at.radio(key='navegacao').set_value('Administrador');self.run_ok()
-        self.at.text_input[0].set_value(app.SENHA_ADMIN_LEGADA);self.run_ok()
+        pass  # administrador entra sem senha
         self.abrir_painel('Auditoria e edição')
         self.at.selectbox(key='adm_usuario').select('Rodolfo Brandão');self.run_ok()
         self.at.selectbox(key='adm_gp').select('China');self.run_ok()
@@ -578,8 +584,7 @@ class InterfaceTest(unittest.TestCase):
         with patch.object(app,'enviar_email_teste') as enviar:
             self.run_ok()
             self.at.radio(key='navegacao').set_value('Administrador');self.run_ok()
-            self.assertFalse(any(r.label=='Painel' for r in self.at.radio))
-            self.at.text_input[0].set_value(app.SENHA_ADMIN_LEGADA);self.run_ok()
+            self.assertTrue(any(r.key=='admin_grupo' for r in self.at.radio))   # administrador entra sem senha
             self.assertFalse(any('Comprovantes por e-mail' in e.label for e in self.at.get('expander')))
             self.assertFalse(any(b.label=='Enviar e-mail de teste' for b in self.at.button))
             self.assertIn('Gerenciar fotos',app.GRUPOS_ADMIN['Aparência'])
@@ -600,7 +605,7 @@ class InterfaceTest(unittest.TestCase):
             return True
         with patch.object(app,'carregar_fotos_personalizadas',return_value=fotos),patch.object(app,'salvar_foto_administrada',side_effect=salvar) as gravar,patch.object(app,'guardar_dados') as palpites:
             self.run_ok();self.at.radio(key='navegacao').set_value('Administrador');self.run_ok()
-            self.at.text_input[0].set_value(app.SENHA_ADMIN_LEGADA);self.run_ok()
+            pass  # administrador entra sem senha
             self.abrir_painel('Gerenciar fotos')
             self.at.selectbox(key='fotos_nome_Palpiteiros').select('Rodolfo Brandão');self.run_ok()
             self.at.button(key='restaurar_foto_Palpiteiros_Rodolfo Brandão').click();self.run_ok()
@@ -647,7 +652,7 @@ class InterfaceTest(unittest.TestCase):
         base=dict.fromkeys(app.CAMPOS_PALPITE,'')
         self.gabaritos=pd.DataFrame([{'GP':'Brasil','Tipo':'Corrida Principal',**base,'P1':'Max Verstappen'}])
         self.run_ok();self.at.radio(key='navegacao').set_value('Administrador');self.run_ok()
-        self.at.text_input[0].set_value(app.SENHA_ADMIN_LEGADA);self.run_ok()
+        pass  # administrador entra sem senha
         self.abrir_painel('Resultados no WhatsApp')
         self.assertEqual(self.at.selectbox(key='wa_resultado_gp').value,'Brasil')
         textos=[c.value for c in self.at.code]
@@ -679,6 +684,65 @@ class InterfaceTest(unittest.TestCase):
             self.assertEqual(app._localizar_manual_pdf(),raiz/'fotos'/'Manual_Palpites_2027.pdf')
             (raiz/'fotos'/'Manual_Palpites_2027.pdf').unlink();(raiz/'Manual_Palpites_2027.pdf').write_bytes(b'%PDF')
             self.assertEqual(app._localizar_manual_pdf(),raiz/'Manual_Palpites_2027.pdf')
+
+    def test_senha_do_administrador_pedida_uma_vez_por_aparelho(self):
+        import re
+        self.entrar_como('Rodolfo Brandão',senha_admin_confirmada=False);self.run_ok()
+        self.ir_para('Administrador')
+        self.assertFalse(any(r.key=='admin_grupo' for r in self.at.radio))          # painel ainda fechado
+        self.at.text_input(key='senha_admin').set_value('errada')
+        next(b for b in self.at.button if b.label=='Entrar no painel').click();self.run_ok()
+        self.assertTrue(any('incorreta' in e.value for e in self.at.error))
+        self.assertFalse(any(r.key=='admin_grupo' for r in self.at.radio))
+        self.at.text_input(key='senha_admin').set_value(app.SENHA_ADMIN_LEGADA)
+        next(b for b in self.at.button if b.label=='Entrar no painel').click();self.run_ok()
+        self.assertTrue(any(r.key=='admin_grupo' for r in self.at.radio))
+        # O aparelho guarda um passe de administrador (cookie de 7 dias), só desta pessoa.
+        quadro=next(q for q in self.quadros(self.at) if 'bolao_f1_admin' in q and 'limpar = false' in q)
+        passe=re.search(r'token = "([^"]+)"',quadro).group(1)
+        self.assertTrue(app.admin_do_token(passe,'Rodolfo Brandão'))
+        self.assertFalse(app.admin_do_token(passe,'Fabrício Abe'))
+        self.assertFalse(app.admin_do_token(app.token_retorno('Rodolfo Brandão'),'Rodolfo Brandão'))   # passe de login não serve
+        self.assertFalse(app.admin_do_token(app.token_admin('Rodolfo Brandão',app.time.time()-app.VALIDADE_RETORNO-60),'Rodolfo Brandão'))
+        # Página recarregada (sessão nova) com o cookie: abre o painel sem pedir a senha.
+        cookies={app.CHAVE_LEMBRETE:app.token_retorno('Rodolfo Brandão'),app.CHAVE_ADMIN:passe}
+        with patch.object(app,'_cookie_lembrete',side_effect=lambda chave=app.CHAVE_LEMBRETE:cookies.get(chave)):
+            novo=AppTest.from_file(self.at._script_path,default_timeout=10);novo.run()
+            novo.radio(key='navegacao').set_value('Administrador');novo.run()
+            self.assertTrue(any(r.key=='admin_grupo' for r in novo.radio))
+            self.assertFalse(any(t.key=='senha_admin' for t in novo.text_input))
+            # Sair esquece os dois cookies e, nesta aba, a senha volta a ser pedida.
+            next(b for b in novo.button if b.key=='sair').click();novo.run()
+            self.assertTrue(any('bolao_f1_admin' in q and 'limpar = true' in q for q in self.quadros(novo)))
+        # Passe de administrador do Rodolfo num aparelho onde quem entrou foi o Fabrício: senha pedida.
+        cookies={app.CHAVE_LEMBRETE:app.token_retorno('Fabrício Abe'),app.CHAVE_ADMIN:passe}
+        with patch.object(app,'_cookie_lembrete',side_effect=lambda chave=app.CHAVE_LEMBRETE:cookies.get(chave)):
+            outro=AppTest.from_file(self.at._script_path,default_timeout=10);outro.run()
+            self.assertEqual(outro.session_state['participante'],'Fabrício Abe')
+            outro.radio(key='navegacao').set_value('Administrador');outro.run()
+            self.assertTrue(any(t.key=='senha_admin' for t in outro.text_input))
+
+    def test_aba_administrador_so_para_administradores_e_sem_senha(self):
+        # Rodolfo (administrador, senha já confirmada neste aparelho): a aba aparece e abre direto.
+        self.run_ok()
+        self.assertIn('Administrador',self.at.radio(key='navegacao').options)
+        self.ir_para('Administrador')
+        self.assertFalse(any('Senha' in t.label for t in self.at.text_input))
+        self.assertTrue(any(r.key=='admin_grupo' for r in self.at.radio))
+        # Outro participante: a aba nem aparece. Se a sessão ainda tinha "Administrador" guardado, volta para o Início.
+        self.entrar_como('Maikon Miranda');self.at.session_state['navegacao']='Administrador';self.run_ok()
+        self.assertNotIn('Administrador',self.at.radio(key='navegacao').options)
+        self.assertEqual(self.at.radio(key='navegacao').value,'Início')
+        self.assertFalse(any(r.key=='admin_grupo' for r in self.at.radio))
+        # Fabrício também é administrador.
+        self.entrar_como('Fabrício Abe');self.run_ok()
+        self.assertIn('Administrador',self.at.radio(key='navegacao').options)
+        self.assertEqual(app.administradores(),{'Rodolfo Brandão','Fabrício Abe'})
+        # Dá para trocar a lista pelo Render, sem mexer no código; nome inexistente é ignorado.
+        with patch.dict(app.os.environ,{'ADMINISTRADORES':'Maikon Miranda, Fulano Inventado'}):
+            self.assertEqual(app.administradores(),{'Maikon Miranda'})
+            self.assertFalse(app.eh_administrador('Rodolfo Brandão'))
+        self.assertFalse(app.eh_administrador(''))
 
     def test_passe_de_retorno_assinado_e_com_validade(self):
         agora=1_800_000_000
@@ -723,7 +787,7 @@ class InterfaceTest(unittest.TestCase):
     def abrir_homologacao_corrida(self):
         self.run_ok()
         self.at.radio(key='navegacao').set_value('Administrador');self.run_ok()
-        self.at.text_input[0].set_value(app.SENHA_ADMIN_LEGADA);self.run_ok()
+        pass  # administrador entra sem senha
         self.abrir_painel('Homologar resultado')
         self.at.selectbox(key='gabarito_gp').select('Brasil');self.run_ok()
         self.at.selectbox(key='gabarito_tipo').select('Corrida Principal');self.run_ok()
@@ -756,7 +820,7 @@ class InterfaceTest(unittest.TestCase):
         self.gabaritos=pd.concat([self.gabaritos,pd.DataFrame([{'GP':'México','Tipo':'Corrida Principal','P1':'George Russell'}])],ignore_index=True)
         with patch.object(app,'_enviar_email_brevo') as enviar,patch.object(app,'guardar_dados') as salvar:
             self.run_ok();self.at.radio(key='navegacao').set_value('Administrador');self.run_ok()
-            self.at.text_input[0].set_value(app.SENHA_ADMIN_LEGADA);self.run_ok()
+            pass  # administrador entra sem senha
             self.abrir_painel('E-mails de apuração')
             self.assertTrue(any(m.label=='Total apurado no GP' and m.value=='150' for m in self.at.metric))
             enviar.assert_not_called();salvar.assert_not_called()
@@ -766,7 +830,7 @@ class InterfaceTest(unittest.TestCase):
         with patch.object(app,'resetar_gabarito_gp',return_value={'ok':True,'removidos':1}) as resetar:
             self.run_ok();self.at.radio(key='navegacao').set_value('Administrador');self.run_ok()
             self.assertFalse(any(c.key=='exibir_reset_gabarito' for c in self.at.checkbox))
-            self.at.text_input[0].set_value(app.SENHA_ADMIN_LEGADA);self.run_ok()
+            pass  # administrador entra sem senha
             self.abrir_painel('Auditoria e edição')
             self.at.checkbox(key='exibir_reset_gabarito').check();self.run_ok()
             self.at.selectbox(key='reset_gabarito_gp').select('Brasil');self.run_ok()
@@ -780,7 +844,7 @@ class InterfaceTest(unittest.TestCase):
     def test_reset_disponivel_mesmo_sem_palpites_cadastrados(self):
         self.palpites=pd.DataFrame()
         self.run_ok();self.at.radio(key='navegacao').set_value('Administrador');self.run_ok()
-        self.at.text_input[0].set_value(app.SENHA_ADMIN_LEGADA);self.run_ok()
+        pass  # administrador entra sem senha
         self.abrir_painel('Auditoria e edição')
         self.at.checkbox(key='exibir_reset_gabarito').check();self.run_ok()
         self.assertTrue(any(s.key=='reset_gabarito_gp' for s in self.at.selectbox))
@@ -2764,21 +2828,25 @@ class FotosAdministradasTest(unittest.TestCase):
             self.assertTrue(rede.call_args.args[0].full_url.endswith('/git/blobs/'+sha))
 
     def test_callback_somente_salva_com_admin_e_arquivo(self):
-        estado={'senha_admin':app.SENHA_ADMIN_LEGADA,'arquivo':io.BytesIO(self.conteudo)}
-        with patch.object(app.st,'session_state',estado),patch.object(app,'configuracao',return_value=app.SENHA_ADMIN_LEGADA),patch.object(app,'salvar_foto_administrada',return_value=True) as salvar:
+        estado={'participante':'Rodolfo Brandão','admin_liberado':'Rodolfo Brandão','arquivo':io.BytesIO(self.conteudo)}
+        with patch.object(app.st,'session_state',estado),patch.object(app,'_cookie_lembrete',return_value=None), \
+             patch.object(app,'salvar_foto_administrada',return_value=True) as salvar:
             app.acao_foto_admin('Pilotos','Ryo Hirakawa','arquivo')
             salvar.assert_called_once_with('Pilotos','Ryo Hirakawa',self.conteudo)
             self.assertEqual(estado['aviso_foto'][0],'success')
-            estado['senha_admin']='incorreta';salvar.reset_mock()
+            estado['participante']='Maikon Miranda';estado['admin_liberado']='Maikon Miranda';salvar.reset_mock()   # não é administrador
             app.acao_foto_admin('Pilotos','Ryo Hirakawa','arquivo')
             salvar.assert_not_called();self.assertEqual(estado['aviso_foto'][0],'error')
-            estado['senha_admin']=app.SENHA_ADMIN_LEGADA;estado.pop('arquivo')
+            estado['participante']='Fabrício Abe';estado.pop('admin_liberado');salvar.reset_mock()   # administrador sem a senha
+            app.acao_foto_admin('Pilotos','Ryo Hirakawa','arquivo')
+            salvar.assert_not_called();self.assertEqual(estado['aviso_foto'][0],'error')
+            estado['admin_liberado']='Fabrício Abe';estado.pop('arquivo')
             app.acao_foto_admin('Pilotos','Ryo Hirakawa','arquivo')
             salvar.assert_not_called();self.assertEqual(estado['aviso_foto'][0],'warning')
 
     def test_callback_informa_falha_sem_confirmacao_falsa(self):
-        estado={'senha_admin':app.SENHA_ADMIN_LEGADA,'arquivo':io.BytesIO(self.conteudo)}
-        with patch.object(app.st,'session_state',estado),patch.object(app,'configuracao',return_value=app.SENHA_ADMIN_LEGADA),patch.object(app,'salvar_foto_administrada',side_effect=OSError('offline')):
+        estado={'participante':'Rodolfo Brandão','admin_liberado':'Rodolfo Brandão','arquivo':io.BytesIO(self.conteudo)}
+        with patch.object(app.st,'session_state',estado),patch.object(app,'salvar_foto_administrada',side_effect=OSError('offline')):
             app.acao_foto_admin('Pilotos','Ryo Hirakawa','arquivo')
             self.assertEqual(estado['aviso_foto'][0],'error')
             self.assertNotIn('atualizada',estado['aviso_foto'][1])
