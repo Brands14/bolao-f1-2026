@@ -672,6 +672,14 @@ class InterfaceTest(unittest.TestCase):
             self.run_ok()
             self.assertFalse([b for b in self.at.get('download_button') if 'manual' in b.proto.label])
 
+    def test_manual_pdf_e_encontrado_na_pasta_fotos(self):
+        raiz=Path(self.temp.name)/'repo';(raiz/'fotos').mkdir(parents=True)
+        (raiz/'fotos'/'Manual_Palpites_2027.pdf').write_bytes(b'%PDF')
+        with patch.object(app,'__file__',str(raiz/'app.py')):
+            self.assertEqual(app._localizar_manual_pdf(),raiz/'fotos'/'Manual_Palpites_2027.pdf')
+            (raiz/'fotos'/'Manual_Palpites_2027.pdf').unlink();(raiz/'Manual_Palpites_2027.pdf').write_bytes(b'%PDF')
+            self.assertEqual(app._localizar_manual_pdf(),raiz/'Manual_Palpites_2027.pdf')
+
     def test_passe_de_retorno_assinado_e_com_validade(self):
         agora=1_800_000_000
         passe=app.token_retorno('Rodolfo Brandão',agora)

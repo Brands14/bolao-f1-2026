@@ -1276,7 +1276,14 @@ def metas_mapa_ultrapassagens(mapa,usuario,teto):
     return missoes
 
 
-ARQUIVO_MANUAL_PDF = Path(__file__).resolve().parent / 'assets' / 'Manual_Palpites_2027.pdf'
+def _localizar_manual_pdf(nome='Manual_Palpites_2027.pdf'):
+    """O PDF fica no repositório: na pasta fotos/ (onde o organizador guarda as imagens), em assets/ ou na raiz."""
+    raiz = Path(__file__).resolve().parent
+    candidatos = [raiz / 'fotos' / nome, raiz / 'assets' / nome, raiz / nome]
+    return next((c for c in candidatos if c.exists()), candidatos[0])
+
+
+ARQUIVO_MANUAL_PDF = _localizar_manual_pdf()
 
 
 @st.cache_data(show_spinner=False)
@@ -1285,7 +1292,7 @@ def _bytes_manual_pdf(caminho, alterado_em):
 
 
 def botao_manual_pdf():
-    """Baixar o manual completo. O PDF fica no repositório, em assets/; sem o arquivo, o botão não aparece."""
+    """Baixar o manual completo. Sem o arquivo no repositório, o botão não aparece."""
     try:
         dados = _bytes_manual_pdf(str(ARQUIVO_MANUAL_PDF), ARQUIVO_MANUAL_PDF.stat().st_mtime)
     except OSError:
